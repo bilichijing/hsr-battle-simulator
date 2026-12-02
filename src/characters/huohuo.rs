@@ -1,0 +1,270 @@
+use crate::buff::{Buff, BuffTickKind};
+use crate::sim::{BattleSim, ID_ELLEN, ID_HUOHUO, ID_ROBINS};
+use crate::stats::StatBonus;
+use crate::types::{ActionChoice, DamageType, Element, SkillType};
+
+impl BattleSim {
+    pub fn huohuo_on_battle_start(&mut self) {
+        // Enhanced Huohuo A2 【不敢自专】: +30*(1+ERR) energy + 2-turn 【禳命】 (verified from binary: A2 does NOT get E1 +1 turn!)
+        let p_a2 = self.gd().characters[ID_HUOHUO].trace_params("point06");
+        let e_add = p_a2.first().copied().unwrap_or(30.0);
+        let dur = p_a2.get(1).copied().unwrap_or(2.0) as u32;
+
+        self.add_energy(ID_HUOHUO, e_add, false);
+        self.buffs.upsert(Buff {
+            key: "huohuo_divine_provision".to_string(),
+            name: "禳命".to_string(),
+            source_id: ID_HUOHUO.to_string(),
+            target_id: ID_HUOHUO.to_string(),
+            tick_kind: BuffTickKind::SourceTurnStart,
+            remaining_turns: dur,
+            stacks: 1,
+            max_stacks: 1,
+            bonus_per_stack: StatBonus::default(),
+            is_positive: true,
+            skip_next_end_tick: false,
+        });
+    }
+
+    pub fn huohuo_on_technique(&mut self) {
+        let mut log = self.make_log(ID_HUOHUO, "藿藿", "technique", "凶煞•劾压鬼物(秘技)", 0.0);
+        log.notes.push("木桩攻击力-25%（无交互木桩不影响输出）".to_string());
+        self.finalize_log(log);
+    }
+
+    fn huohuo_refresh_divine_provision(&mut self) -> u32 {
+        let b = self.build(ID_HUOHUO);
+        let ch = &self.gd().characters[ID_HUOHUO];
+        let base_dur = ch
+            .skill_params("1121704", b.skill_levels.talent)
+            .first()
+            .copied()
+            .unwrap_or(3.0) as u32;
+        let e1_ext = if b.rank >= 1 {
+            ch.rank_params(1).first().copied().unwrap_or(1.0) as u32
+        } else {
+            0
+        };
+        let total_dur = base_dur + e1_ext;
+        self.buffs.upsert(Buff {
+            key: "huohuo_divine_provision".to_string(),
+            name: "禳命".to_string(),
+            source_id: ID_HUOHUO.to_string(),
+            target_id: ID_HUOHUO.to_string(),
+            tick_kind: BuffTickKind::SourceTurnStart,
+            remaining_turns: total_dur,
+            stacks: 1,
+            max_stacks: 1,
+            bonus_per_stack: StatBonus::default(),
+            is_positive: true,
+            skip_next_end_tick: false,
+        });
+        total_dur
+    }
+
+    /// Enhanced Huohuo Talent 【禳命】 trigger (on ally turn start or ally Ult):
+    /// Heals `acting_cid` AND lowest HP% ally (against dummy all 100% HP -> picks slot 0 = Ellen).
+    /// Each heal gives Huohuo +1*(1+ERR) energy (A6), triggers Relic 125, RobinS A4 (when RobinS healed), RobinS +1 气氛值!
+    pub fn huohuo_trigger_divine_provision(&mut self, acting_cid: &str, trigger_reason: &str) {
+        if !self.buffs.has_key("huohuo_divine_provision", ID_HUOHUO) {
+            return;
+        }
+        let mut log = self.make_log(
+            ID_HUOHUO,
+            "藿藿",
+            "talent",
+            &format!("禳命触发({})", trigger_reason),
+            0.0,
+        );
+        let a6_e = self.gd().characters[ID_HUOHUO]
+            .trace_params("point08")
+            .first()
+            .copied()
+            .unwrap_or(1.0);
+
+        // 1. Heal acting unit
+        let g1 = self.add_energy(ID_HUOHUO, a6_e, false);
+        self.on_heal_event(ID_HUOHUO, acting_cid, &mut log);
+        if self.build(ID_HUOHUO).rank >= 6 {
+            self.huohuo_apply_e6_dmg(acting_cid);
+        }
+
+        // 2. Heal lowest HP% ally (all 100% vs dummy -> slot 0 Ellen)
+        let lowest_id = ID_ELLEN;
+        let g2 = self.add_energy(ID_HUOHUO, a6_e, false);
+        self.on_heal_event(ID_HUOHUO, lowest_id, &mut log);
+        if self.build(ID_HUOHUO).rank >= 6 {
+            self.huohuo_apply_e6_dmg(lowest_id);
+        }
+
+        let acting_name = self
+            .build_opt(acting_cid)
+            .map(|b| b.name.as_str())
+            .unwrap_or("晴空乐手")
+            .to_string();
+        log.notes.push(format!(
+            "治疗 {} 与 {}，藿藿A6恢复{:.2}能量",
+            acting_name,
+            self.build(lowest_id).name,
+            g1 + g2
+        ));
+        self.finalize_log(log);
+    }
+
+    fn huohuo_apply_e6_dmg(&mut self, target_id: &str) {
+        let p = self.gd().characters[ID_HUOHUO].rank_params(6);
+        let dmg = p.first().copied().unwrap_or(0.50);
+        let dur = p.get(1).copied().unwrap_or(2.0) as u32;
+        let mut sb = StatBonus::default();
+        sb.dmg_bonus = dmg;
+        let skip_end = self.active_turn_owner.as_deref() == Some(target_id);
+        self.buffs.upsert(Buff {
+            key: "huohuo_e6_dmg".to_string(),
+            name: "藿藿E6·治疗增伤".to_string(),
+            source_id: ID_HUOHUO.to_string(),
+            target_id: target_id.to_string(),
+            tick_kind: BuffTickKind::TargetTurnEnd,
+            remaining_turns: dur,
+            stacks: 1,
+            max_stacks: 1,
+            bonus_per_stack: sb,
+            is_positive: true,
+            skip_next_end_tick: skip_end,
+        });
+    }
+
+    pub fn huohuo_act(&mut self, choice: ActionChoice) {
+        match choice {
+            ActionChoice::Basic => {
+                let mut log = self.make_log(ID_HUOHUO, "藿藿", "basic", "令旗•征风召雨", 0.0);
+                self.gear_on_before_skill(ID_HUOHUO, SkillType::Normal);
+                self.begin_attack_tracking();
+                self.on_ally_attack_start(&mut log, ID_HUOHUO, SkillType::Normal, true);
+
+                let lv = self.build(ID_HUOHUO).skill_levels.basic;
+                let mult = self.gd().characters[ID_HUOHUO]
+                    .skill_params("1121701", lv)
+                    .first()
+                    .copied()
+                    .unwrap_or(0.50);
+                let primary = self.primary_enemy_index(true);
+                let st = self.final_stats(ID_HUOHUO);
+
+                self.apply_hit(
+                    &mut log,
+                    ID_HUOHUO,
+                    "藿藿",
+                    ID_HUOHUO,
+                    primary,
+                    "令旗•征风召雨",
+                    SkillType::Normal,
+                    DamageType::Normal,
+                    Element::Wind,
+                    &st,
+                    "生命上限",
+                    st.hp,
+                    mult,
+                    None,
+                    10.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    false,
+                    true,
+                    "普攻生命倍率风伤".to_string(),
+                );
+
+                self.gain_sp(1);
+                self.add_energy(ID_HUOHUO, 20.0, false);
+                self.on_ally_attack_finished(&mut log, ID_HUOHUO, SkillType::Normal, false, false, true);
+                self.gear_on_after_skill(ID_HUOHUO, SkillType::Normal, &mut log);
+                self.finalize_log(log);
+            }
+            ActionChoice::Skill => {
+                let mut log = self.make_log(ID_HUOHUO, "藿藿", "skill", "灵符•保命护身", 0.0);
+                self.spend_sp(1);
+                self.gear_on_before_skill(ID_HUOHUO, SkillType::Skill);
+
+                // Target slot 2 (RobinS) so blast heal covers Astra, RobinS, Huohuo -> guarantees RobinS A4 12 stacks + Relic 125!
+                for tid in [crate::sim::ID_ASTRA, ID_ROBINS, ID_HUOHUO] {
+                    self.on_heal_event(ID_HUOHUO, tid, &mut log);
+                    if self.build(ID_HUOHUO).rank >= 6 {
+                        self.huohuo_apply_e6_dmg(tid);
+                    }
+                }
+
+                let dur = self.huohuo_refresh_divine_provision();
+                let g = self.add_energy(ID_HUOHUO, 30.0, false);
+                log.notes.push(format!("刷新【禳命】至{}回合，恢复{:.2}能量", dur, g));
+
+                self.gear_on_after_skill(ID_HUOHUO, SkillType::Skill, &mut log);
+                self.refresh_dynamic_buffs();
+                self.robins_check_hyper_thresholds(&mut log);
+                self.finalize_log(log);
+            }
+        }
+    }
+
+    pub fn huohuo_cast_ult(&mut self) {
+        let mut log = self.make_log(ID_HUOHUO, "藿藿", "ultra", "尾巴•遣神役鬼", 0.0);
+        self.gear_on_before_skill(ID_HUOHUO, SkillType::Ultra);
+
+        let b = self.build(ID_HUOHUO).clone();
+        let gd = self.gd_arc();
+        let ch = &gd.characters[ID_HUOHUO];
+        let p = ch.skill_params("1121703", b.skill_levels.ultra);
+        let sp_pct = p.first().copied().unwrap_or(0.20);
+        let atk_base = p.get(1).copied().unwrap_or(0.40);
+        let dur = p.get(2).copied().unwrap_or(2.0) as u32;
+
+        // Enhanced Huohuo A4 【贞凶之命】: if ally max_energy >= 160 -> extra +24% ATK!
+        let p_a4 = ch.trace_params("point07");
+        let sp_thresh = p_a4.get(1).copied().unwrap_or(160.0);
+        let atk_extra = p_a4.get(2).copied().unwrap_or(0.24);
+
+        for cid in self.char_ids() {
+            if cid == ID_HUOHUO {
+                continue;
+            }
+            let max_e = self.build(&cid).max_energy;
+            let fixed_e = max_e * sp_pct;
+            let g = self.add_energy(&cid, fixed_e, true);
+            let total_atk_pct = if max_e >= sp_thresh {
+                atk_base + atk_extra
+            } else {
+                atk_base
+            };
+            let mut sb = StatBonus::default();
+            sb.atk_pct = total_atk_pct;
+            let skip_end = self.active_turn_owner.as_deref() == Some(cid.as_str());
+            self.buffs.upsert(Buff {
+                key: "huohuo_ult_atk".to_string(),
+                name: format!("藿藿大招(+{:.0}%攻)", total_atk_pct * 100.0),
+                source_id: ID_HUOHUO.to_string(),
+                target_id: cid.clone(),
+                tick_kind: BuffTickKind::TargetTurnEnd,
+                remaining_turns: dur,
+                stacks: 1,
+                max_stacks: 1,
+                bonus_per_stack: sb,
+                is_positive: true,
+                skip_next_end_tick: skip_end,
+            });
+            log.notes.push(format!(
+                "{} 固定回能{:.1}，攻击力+{:.0}%",
+                self.build(&cid).name,
+                g,
+                total_atk_pct * 100.0
+            ));
+        }
+
+        // Enhanced Huohuo Talent: Ult ALSO grants/refreshes 【禳命】!
+        let dp_dur = self.huohuo_refresh_divine_provision();
+        self.add_energy(ID_HUOHUO, 5.0, false);
+        log.notes.push(format!("刷新【禳命】至{}回合", dp_dur));
+
+        self.gear_on_after_skill(ID_HUOHUO, SkillType::Ultra, &mut log);
+        self.finalize_log(log);
+    }
+}

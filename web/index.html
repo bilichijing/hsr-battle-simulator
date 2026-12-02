@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>崩坏：星穹铁道 战斗模拟器 (Rust + JS · v4.7.54)</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">HSR 4.7.54</div>
+      <div>
+        <h1>崩坏：星穹铁道 战斗模拟器</h1>
+        <p class="subtitle">艾莲 · 耀嘉音 · 知更鸟•晴歌 · 藿藿(加强) ｜ Rust 核心引擎 + JS 交互前端</p>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="auto">⚡ 300 AV 自动模拟</button>
+      <button class="tab-btn" data-tab="interactive">🎮 交互式手动排轴</button>
+      <button class="tab-btn" data-tab="panels">📊 角色面板与配装</button>
+    </nav>
+    <div class="topbar-actions">
+      <button id="btnImportQuick" class="btn btn-ghost">📥 导入 freesr-data.json</button>
+      <button id="btnRunAuto" class="btn btn-primary">▶ 运行自动模拟</button>
+      <button id="btnStartInteractive" class="btn btn-secondary">🎮 开启交互排轴</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Left Config Sidebar -->
+    <aside class="sidebar">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📥 导入角色配装</h2>
+          <button id="btnResetFreesr" class="btn btn-ghost btn-xs" title="重新从本地磁盘读取默认 freesr-data.json">↺ 恢复默认</button>
+        </div>
+        <div class="dropzone" id="freesrDropzone" tabindex="0">
+          <div class="dropzone-title">点击选择或拖拽 <code>freesr-data.json</code></div>
+          <div class="dropzone-sub">自动解析角色等级、星魂、行迹、光锥与 6 件遗器词条并刷新面板</div>
+          <input type="file" id="freesrFileInput" accept=".json,application/json" hidden />
+        </div>
+        <label class="checkbox-row" style="margin-top:8px;">
+          <input type="checkbox" id="cfgPersistFreesr" />
+          <span>同时覆盖保存到本地 freesr-data.json</span>
+        </label>
+        <div class="import-status" id="freesrStatusText">当前配置：freesr-data.json</div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">🎯 无交互木桩配置</h2>
+        <div class="form-grid">
+          <label>
+            <span>总行动值 (Max AV)</span>
+            <input type="number" id="cfgMaxAv" value="300" min="50" max="1000" step="10" />
+          </label>
+          <label>
+            <span>木桩数量 (1~5)</span>
+            <select id="cfgEnemyCount">
+              <option value="1" selected>1 个（单体木桩）</option>
+              <option value="2">2 个</option>
+              <option value="3">3 个（主+双相邻）</option>
+              <option value="5">5 个（满编群怪）</option>
+            </select>
+          </label>
+          <label>
+            <span>木桩等级</span>
+            <input type="number" id="cfgEnemyLevel" value="95" min="1" max="100" />
+          </label>
+          <label>
+            <span>韧性上限 (0=常驻击破)</span>
+            <input type="number" id="cfgToughness" value="300" min="0" max="2000" step="20" />
+          </label>
+          <label>
+            <span>木桩速度 (0=永不行动)</span>
+            <input type="number" id="cfgEnemySpeed" value="0" min="0" max="300" step="10" />
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="cfgAllWeakness" checked />
+            <span>全属性弱点 (0% 抗性)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">⚙️ 规则与策略</h2>
+        <div class="form-grid">
+          <label>
+            <span>暴击计算口径</span>
+            <select id="cfgCritMode">
+              <option value="Expected" selected>期望伤害 (1 + CR×CD)</option>
+              <option value="AlwaysCrit">强制暴击 (1 + CD)</option>
+              <option value="SeededRandom">固定种子随机暴击</option>
+            </select>
+          </label>
+          <label>
+            <span>等价交换 (21021) 目标策略</span>
+            <select id="cfgQpqMode">
+              <option value="priority" selected>优先级：艾莲 › 耀嘉音 › 晴歌</option>
+              <option value="lowest">最低能量百分比队友</option>
+              <option value="random">随机种子抽取 (&lt;50%)</option>
+            </select>
+          </label>
+          <label>
+            <span>晴歌大招默认拉条目标</span>
+            <select id="cfgRobinsTarget">
+              <option value="1514" selected>艾莲 (1514)</option>
+              <option value="1515">耀嘉音 (1515)</option>
+              <option value="1217">藿藿 (1217)</option>
+            </select>
+          </label>
+          <label>
+            <span>随机种子</span>
+            <input type="number" id="cfgSeed" value="42" min="1" />
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="cfgUseTech" checked />
+            <span>战前全员秘技入战</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">⭐ 星魂覆写 (默认 freesr)</h2>
+        <div class="rank-grid">
+          <label><span>艾莲</span><select id="rank1514"><option value="0">E0</option><option value="1" selected>E1</option><option value="2">E2</option><option value="3">E3</option><option value="4">E4</option><option value="5">E5</option><option value="6">E6</option></select></label>
+          <label><span>耀嘉音</span><select id="rank1515"><option value="0">E0</option><option value="1" selected>E1</option><option value="2">E2</option><option value="3">E3</option><option value="4">E4</option><option value="5">E5</option><option value="6">E6</option></select></label>
+          <label><span>知更鸟•晴歌</span><select id="rank1512"><option value="0">E0</option><option value="1">E1</option><option value="2" selected>E2</option><option value="3">E3</option><option value="4">E4</option><option value="5">E5</option><option value="6">E6</option></select></label>
+          <label><span>藿藿(加强)</span><select id="rank1217"><option value="0">E0</option><option value="1" selected>E1</option><option value="2">E2</option><option value="3">E3</option><option value="4">E4</option><option value="5">E5</option><option value="6">E6</option></select></label>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <!-- KPI Strip -->
+      <section class="kpi-strip" id="kpiStrip">
+        <div class="kpi-card highlight">
+          <div class="kpi-label">总伤害 (Total Damage)</div>
+          <div class="kpi-value" id="kpiTotalDmg">--</div>
+          <div class="kpi-sub" id="kpiTotalDmgExact">等待运行...</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">每行动值伤害 (DPAV)</div>
+          <div class="kpi-value" id="kpiDpav">--</div>
+          <div class="kpi-sub" id="kpiAvProgress">0.00 / 300.00 AV</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">木桩状态 / 战技点</div>
+          <div class="kpi-value" id="kpiDummyStatus">--</div>
+          <div class="kpi-sub" id="kpiSpStatus">SP: 3 / 5</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">队伍特殊机制</div>
+          <div class="kpi-value small" id="kpiMechStatus">--</div>
+          <div class="kpi-sub" id="kpiMechSub">--</div>
+        </div>
+      </section>
+
+      <!-- TAB 1: Auto Simulation -->
+      <section class="tab-panel active" id="tab-auto">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📈 角色伤害占比</h2>
+            <span class="hint">点击任意角色查看当前生效增益</span>
+          </div>
+          <div class="share-bar" id="shareBar"></div>
+          <div class="char-cards" id="charCards"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">⏱️ AV 行动时间轴 (0 → 300 AV)</h2>
+            <div class="legend">
+              <span class="dot c-1514"></span>艾莲
+              <span class="dot c-1515"></span>耀嘉音
+              <span class="dot c-1512"></span>知更鸟•晴歌
+              <span class="dot c-1217"></span>藿藿
+              <span class="dot c-summon"></span>召唤/忆灵
+              <span class="dot c-ult"></span>终结技/连线
+            </div>
+          </div>
+          <div id="timelineContainer" class="timeline-wrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📜 战斗行动日志与伤害明细</h2>
+            <div class="log-filters">
+              <select id="logActorFilter">
+                <option value="all">全部单位</option>
+                <option value="1514">艾莲</option>
+                <option value="1515">耀嘉音</option>
+                <option value="1512">知更鸟•晴歌</option>
+                <option value="1217">藿藿</option>
+                <option value="__sharkboo__">鲨牙布</option>
+                <option value="__robins_servant__">晴空乐手</option>
+              </select>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="logDmgOnly" />
+                <span>仅看有伤害行动</span>
+              </label>
+              <span class="hint">点击任意有伤害行展开乘区公式</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>AV</th>
+                  <th>行动者</th>
+                  <th>技能 / 事件</th>
+                  <th>SP</th>
+                  <th>能量</th>
+                  <th class="num">本次伤害</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody id="logTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: Interactive Mode -->
+      <section class="tab-panel" id="tab-interactive">
+        <div class="interactive-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🎮 当前回合控制</h2>
+              <div class="btn-group">
+                <button id="btnUndo" class="btn btn-ghost" disabled>↩ 撤销上一步</button>
+                <button id="btnAutoRest" class="btn btn-secondary">⚡ 剩余 AV 自动跑完</button>
+              </div>
+            </div>
+
+            <div class="turn-banner" id="turnBanner">点击顶部「开启交互排轴」开始手动排轴</div>
+
+            <div class="action-controls" id="actionControls">
+              <button id="btnActBasic" class="btn btn-action-basic" disabled>Q 普攻 / 强化普攻</button>
+              <button id="btnActSkill" class="btn btn-action-skill" disabled>E 战技 (-1 SP)</button>
+            </div>
+
+            <h3 class="sub-title">🌟 终结技插队（不消耗回合，随时可插）</h3>
+            <div class="ult-bar" id="ultBar"></div>
+
+            <div class="sp-row">
+              <span>战技点 SP：</span>
+              <div class="sp-orbs" id="spOrbs"></div>
+              <span class="sp-text" id="spText">3 / 5</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">📋 实时行动条序列</h2>
+            <div id="actionQueueList" class="queue-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📜 交互排轴日志</h2>
+            <span class="hint">点击任意伤害行展开详细乘区</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>AV</th>
+                  <th>行动者</th>
+                  <th>技能 / 事件</th>
+                  <th>SP</th>
+                  <th>能量</th>
+                  <th class="num">本次伤害</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody id="interactiveLogBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Panels -->
+      <section class="tab-panel" id="tab-panels">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📊 角色局外面板 vs 战内实时面板</h2>
+            <button id="btnImportInPanels" class="btn btn-secondary btn-xs">📥 导入新的 freesr-data.json 更新面板</button>
+          </div>
+          <p class="hint" id="panelSourceHint" style="margin-bottom: 12px;">面板完全由当前导入的 freesr-data.json（角色等级/突破/已解锁行迹/光锥/遗器主副词条）与 HSR 4.7.54 基础表实时计算。</p>
+          <div class="table-wrap">
+            <table class="data-table" id="panelTable">
+              <thead>
+                <tr>
+                  <th>角色</th>
+                  <th>光锥 / 星魂 / 技能</th>
+                  <th class="num">生命 (局外 / 战内)</th>
+                  <th class="num">攻击 (局外 / 战内)</th>
+                  <th class="num">防御</th>
+                  <th class="num">速度 (局外 / 战内)</th>
+                  <th class="num">暴击 / 暴伤 (局外 / 战内)</th>
+                  <th class="num">充能 / 抵抗</th>
+                </tr>
+              </thead>
+              <tbody id="panelTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">🧩 角色遗器套装与 6 部位词条明细</h2>
+          <div class="gear-panels" id="gearPanels"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">✨ 当前生效 Buff 与光环明细</h2>
+          <div class="buff-panels" id="buffPanels"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Damage Breakdown Modal -->
+  <div class="modal-backdrop hidden" id="breakdownModal">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalTitle">伤害乘区明细</h2>
+          <p class="subtitle" id="modalSub"></p>
+        </div>
+        <button class="modal-close" id="modalClose">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

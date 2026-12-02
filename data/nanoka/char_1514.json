@@ -1,0 +1,3383 @@
+{
+  "name": "艾莲",
+  "desc": "认真敷衍，准时迟到，今天也是被闹钟击败的打工少女！\\n即使在异世界也要写假期作业，身为旅行团的保镖却时常站着睡觉——\\n但请千万别惹她，除了慵懒的尾巴，她还有锋利的鲨牙。",
+  "chara_info": {
+    "camp": null,
+    "va": {
+      "chinese": null,
+      "japanese": null,
+      "korean": null,
+      "english": null
+    },
+    "stories": {
+      "0": null,
+      "1": null,
+      "2": null,
+      "3": null,
+      "4": null
+    },
+    "voicelines": []
+  },
+  "rarity": "CombatPowerAvatarRarityType5",
+  "avatar_vo_tag": "ellen",
+  "sp_need": 240,
+  "base_type": "Warrior",
+  "damage_type": "Ice",
+  "ranks": {
+    "1": {
+      "id": 151401,
+      "name": "情绪整装待发",
+      "desc": "艾莲回合开始时获得<unbreak>#2[i]</unbreak>点【咬合力】，艾莲施放【冰海潜游式】时，本次【冰海潜游式】造成的所有伤害的冰属性<u>抗性穿透</u>提高 <unbreak>#3[i]%</unbreak>。若本次【冰海潜游式】消耗了6点【咬合力】，本次攻击结束后艾莲<u>行动提前</u><unbreak>#1[i]%</unbreak>。",
+      "icon": "SkillIcon_1514_Rank1.png",
+      "param_list": [
+        0.25,
+        4,
+        0.2
+      ],
+      "extra": {
+        "10000001": {
+          "name": "行动提前",
+          "desc": "使目标在下次行动前的等待间隔缩短。",
+          "param": []
+        }
+      }
+    },
+    "2": {
+      "id": 151402,
+      "name": "对镜子捏出笑脸",
+      "desc": "艾莲施放【冰海潜游式】后，【鲨牙布】立即施放一次<u>追加攻击</u>。【鲨牙布】每次施放攻击时使艾莲额外获得<unbreak>#1[i]</unbreak>点【咬合力】，并使艾莲下一次【冰海潜游式】造成的所有伤害的暴击伤害提高<unbreak>#2[i]%</unbreak>，该效果不可叠加。",
+      "icon": "SkillIcon_1514_Rank2.png",
+      "param_list": [
+        1,
+        0.4
+      ],
+      "extra": {
+        "10000004": {
+          "name": "追加攻击",
+          "desc": "满足条件时自动触发的效果，对目标施放1次额外的攻击。",
+          "param": []
+        }
+      }
+    },
+    "3": {
+      "id": 151403,
+      "name": "清晨是糖果味的",
+      "desc": "战技等级+2，最多不超过<unbreak>15</unbreak>级；天赋等级+2，最多不超过<unbreak>15</unbreak>级。",
+      "icon": "SkillIcon_1514_BP.png",
+      "param_list": [],
+      "extra": {}
+    },
+    "4": {
+      "id": 151404,
+      "name": "总之，将爱心奉上",
+      "desc": "艾莲施放【冰海潜游式】时，本次【冰海潜游式】造成的所有伤害无视目标 <unbreak>#1[i]%</unbreak>的防御力。",
+      "icon": "SkillIcon_1514_Rank4.png",
+      "param_list": [
+        0.24
+      ],
+      "extra": {
+        "30000005": {
+          "name": "抗性穿透",
+          "desc": "当造成伤害时，无视敌方目标的一部分对应伤害属性的抗性值。",
+          "param": []
+        }
+      }
+    },
+    "5": {
+      "id": 151405,
+      "name": "放学后，游入海洋",
+      "desc": "终结技等级+2，最多不超过<unbreak>15</unbreak>级；普攻等级+1，最多不超过<unbreak>10</unbreak>级。",
+      "icon": "SkillIcon_1514_Ultra.png",
+      "param_list": [],
+      "extra": {}
+    },
+    "6": {
+      "id": 151406,
+      "name": "吃饱睡饱免打扰",
+      "desc": "艾莲施放【冰海潜游式】时，本次【冰海潜游式】造成的所有伤害冰属性<u>抗性穿透</u>提高<unbreak>#4[i]%</unbreak>。艾莲施放终结技后，获得<unbreak>#1[i]</unbreak>层【狂宴时刻】，【狂宴时刻】的持有上限为<unbreak>#2[i]</unbreak>层。持有【狂宴时刻】时，艾莲回合结束或【零号连线】结束后，立即消耗1层【狂宴时刻】，使艾莲获得1个可插入施放终结技的<u>额外回合</u>，并获得<unbreak>#3[i]</unbreak>点【咬合力】。",
+      "icon": "SkillIcon_1514_Rank6.png",
+      "param_list": [
+        1,
+        2,
+        6,
+        0.2
+      ],
+      "extra": {
+        "30000005": {
+          "name": "抗性穿透",
+          "desc": "当造成伤害时，无视敌方目标的一部分对应伤害属性的抗性值。",
+          "param": []
+        },
+        "10000000": {
+          "name": "额外回合",
+          "desc": "获得1个不消耗回合数的额外回合，在此回合中无法插入施放终结技。",
+          "param": []
+        }
+      }
+    }
+  },
+  "ex_ranks": {},
+  "skills": {
+    "151401": {
+      "id": 151401,
+      "name": "利齿修剪法",
+      "desc": "对指定敌方单体造成等同于艾莲<color=#f29e38ff><unbreak>#1[i]%</unbreak></color>攻击力的冰属性伤害。",
+      "simple_desc": "对指定敌方单体造成少量冰属性伤害。",
+      "type": "Normal",
+      "type_name": "普攻",
+      "tag": "SingleAttack",
+      "sp_base": 20,
+      "bp_need": -1,
+      "bp_add": 1,
+      "show_stance_list": [
+        30,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            0.5
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            0.6
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            0.7
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            0.8
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            0.9
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            1
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            1.1
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            1.2
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            1.3
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            1.4
+          ]
+        }
+      }
+    },
+    "151402": {
+      "id": 151402,
+      "name": "暴风雪特调",
+      "desc": "获得<unbreak>#3[i]</unbreak>点【咬合力】。使指定敌方单体陷入【咬痕】状态，受到的普攻伤害提高<color=#f29e38ff><unbreak>#5[i]%</unbreak></color>，随后对该目标造成等同于艾莲<color=#f29e38ff><unbreak>#1[i]%</unbreak></color>攻击力的冰属性伤害，同时对相邻目标造成等同于艾莲<color=#f29e38ff><unbreak>#2[i]%</unbreak></color>攻击力的冰属性伤害。我方目标回合开始或行动时，若场上不存在陷入【咬痕】状态的敌方目标，艾莲使当前生命值最高的敌方目标陷入【咬痕】状态。",
+      "simple_desc": "<color=#f29e38ff>获得<color=#f29e38ff><unbreak>#3[i]</unbreak></color>点【咬合力】</color>。使敌方单体陷入【咬痕】状态，<color=#f29e38ff>受到的普攻伤害提高</color>。对敌方单体造成冰属性伤害，对相邻目标造成少量冰属性伤害。",
+      "type": "BPSkill",
+      "type_name": "战技",
+      "tag": "Blast",
+      "sp_base": 30,
+      "bp_need": 1,
+      "bp_add": null,
+      "show_stance_list": [
+        60,
+        0,
+        30
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            2,
+            1.2,
+            1,
+            3,
+            0.1
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            2.2,
+            1.32,
+            1,
+            3,
+            0.11
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            2.4,
+            1.44,
+            1,
+            3,
+            0.12
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            2.6,
+            1.56,
+            1,
+            3,
+            0.13
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            2.8,
+            1.68,
+            1,
+            3,
+            0.14
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            3,
+            1.8,
+            1,
+            3,
+            0.15
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            3.25,
+            1.95,
+            1,
+            3,
+            0.1625
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            3.5,
+            2.1,
+            1,
+            3,
+            0.175
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            3.75,
+            2.25,
+            1,
+            3,
+            0.1875
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            4,
+            2.4,
+            1,
+            3,
+            0.2
+          ]
+        },
+        "11": {
+          "level": 11,
+          "param_list": [
+            4.2,
+            2.52,
+            1,
+            3,
+            0.21
+          ]
+        },
+        "12": {
+          "level": 12,
+          "param_list": [
+            4.4,
+            2.64,
+            1,
+            3,
+            0.22
+          ]
+        },
+        "13": {
+          "level": 13,
+          "param_list": [
+            4.6,
+            2.76,
+            1,
+            3,
+            0.23
+          ]
+        },
+        "14": {
+          "level": 14,
+          "param_list": [
+            4.8,
+            2.88,
+            1,
+            3,
+            0.24
+          ]
+        },
+        "15": {
+          "level": 15,
+          "param_list": [
+            5,
+            3,
+            1,
+            3,
+            0.25
+          ]
+        }
+      }
+    },
+    "151403": {
+      "id": 151403,
+      "name": "欢迎来到冰河纪",
+      "desc": "对敌方全体造成等同于艾莲<color=#f29e38ff><unbreak>#1[i]%</unbreak></color>攻击力的冰属性伤害。并对处于【咬痕】状态的敌方目标额外造成等同于艾莲<color=#f29e38ff><unbreak>#2[i]%</unbreak></color>攻击力的冰属性伤害。",
+      "simple_desc": "对敌方全体造成大量冰属性伤害并对处于【咬痕】状态的敌方目标额外造成大量冰属性伤害。",
+      "type": "Ultra",
+      "type_name": "终结技",
+      "tag": "AoEAttack",
+      "sp_base": 5,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        0,
+        60,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            2,
+            1.2
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            2.2,
+            1.32
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            2.4,
+            1.44
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            2.6,
+            1.56
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            2.8,
+            1.68
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            3,
+            1.8
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            3.25,
+            1.95
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            3.5,
+            2.1
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            3.75,
+            2.25
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            4,
+            2.4
+          ]
+        },
+        "11": {
+          "level": 11,
+          "param_list": [
+            4.2,
+            2.52
+          ]
+        },
+        "12": {
+          "level": 12,
+          "param_list": [
+            4.4,
+            2.64
+          ]
+        },
+        "13": {
+          "level": 13,
+          "param_list": [
+            4.6,
+            2.76
+          ]
+        },
+        "14": {
+          "level": 14,
+          "param_list": [
+            4.8,
+            2.88
+          ]
+        },
+        "15": {
+          "level": 15,
+          "param_list": [
+            5,
+            3
+          ]
+        }
+      }
+    },
+    "151404": {
+      "id": 151404,
+      "name": "邦布帮帮",
+      "desc": "战斗开始时召唤【鲨牙布】，【鲨牙布】初始拥有<unbreak>#1[i]</unbreak>点速度。【鲨牙布】行动时发起<u>追加攻击</u>，对敌方单体造成等同于艾莲<color=#f29e38ff><unbreak>#2[i]%</unbreak></color>攻击力的冰属性伤害，【鲨牙布】会优先攻击陷入【咬痕】状态的目标。\\n 艾莲拥有6点【咬合力】上限，我方角色施放普攻、战技、终结技进行攻击时，使艾莲获得<unbreak>#3[i]</unbreak>点【咬合力】。\\n【冰海潜游式】无法触发【邦布帮帮】的效果获得【咬合力】。",
+      "simple_desc": "战斗开始时召唤【鲨牙布】，【鲨牙布】优先对陷入【咬痕】状态的目标发动攻击，造成大量冰属性伤害。我方角色施放<color=#f29e38ff>普攻、战技、终结技</color>进行攻击时，使艾莲<color=#f29e38ff>获得<color=#f29e38ff><unbreak>#3[i]</unbreak></color>点【咬合力】</color>。\\n【冰海潜游式】无法触发【邦布帮帮】的效果获得【咬合力】。",
+      "type": null,
+      "type_name": "天赋",
+      "tag": "SingleAttack",
+      "sp_base": 5,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        30,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {
+        "10000004": {
+          "name": "追加攻击",
+          "desc": "满足条件时自动触发的效果，对目标施放1次额外的攻击。",
+          "param": []
+        }
+      },
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            200,
+            3,
+            1
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            200,
+            3.3,
+            1
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            200,
+            3.6,
+            1
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            200,
+            3.9,
+            1
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            200,
+            4.2,
+            1
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            200,
+            4.5,
+            1
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            200,
+            4.875,
+            1
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            200,
+            5.25,
+            1
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            200,
+            5.625,
+            1
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            200,
+            6,
+            1
+          ]
+        },
+        "11": {
+          "level": 11,
+          "param_list": [
+            200,
+            6.3,
+            1
+          ]
+        },
+        "12": {
+          "level": 12,
+          "param_list": [
+            200,
+            6.6,
+            1
+          ]
+        },
+        "13": {
+          "level": 13,
+          "param_list": [
+            200,
+            6.9,
+            1
+          ]
+        },
+        "14": {
+          "level": 14,
+          "param_list": [
+            200,
+            7.2,
+            1
+          ]
+        },
+        "15": {
+          "level": 15,
+          "param_list": [
+            200,
+            7.5,
+            1
+          ]
+        }
+      }
+    },
+    "151405": {
+      "id": 151405,
+      "name": "零号连线",
+      "desc": "队伍中包含<unbreak>耀嘉音</unbreak>时：\\n艾莲施放终结技后，解除<unbreak>耀嘉音</unbreak>的<u>控制类负面状态</u>，随后自动施放1次【冰海潜游式】，再立即触发<unbreak>耀嘉音</unbreak>的【共舞，跃动轻音】，随后使<unbreak>耀嘉音</unbreak>获得1个可插入施放终结技的<u>额外回合</u>。\\n<unbreak>耀嘉音</unbreak>施放终结技后，解除<unbreak>艾莲</unbreak>的<u>控制类负面状态</u>，随后自动施放1次【高歌，倾落华彩】，再立即触发艾莲的【利齿修剪法】，本次【利齿修剪法】使艾莲获得1点【咬合力】，该次攻击结束后，再触发1次艾莲的【冰海潜游式】。\\n由【零号连线】触发的攻击在选择主目标时，均优先选择陷入【咬痕】状态的敌方目标。\\n由【零号连线】触发的普攻均不恢复战技点，由【零号连线】触发的【冰海潜游式】均不消耗【咬合力】，并额外对随机敌方单体造成等同于艾莲<color=#f29e38ff><unbreak>#1[i]%</unbreak></color>攻击力的冰属性伤害，优先选择本次【冰海潜游式】的主目标及其相邻目标，共弹射<unbreak>#2[i]</unbreak>次。",
+      "simple_desc": "队伍中包含<unbreak>耀嘉音</unbreak>时，<color=#f29e38ff>任一方施放终结技后</color>，解除对方的<u>控制类负面状态</u>，随后触发<color=#f29e38ff>多次攻击</color>。<unbreak>耀嘉音</unbreak>施放终结技后，艾莲自动施放<color=#f29e38ff>强化普攻</color>。\\n<unbreak>艾莲</unbreak>施放终结技后，<unbreak>耀嘉音</unbreak>在这些攻击结束后获得1个可插入施放终结技的<u>额外回合</u>。",
+      "type": null,
+      "type_name": "天赋",
+      "tag": "Enhance",
+      "sp_base": 5,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        0,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {
+        "10000011": {
+          "name": "控制类负面状态",
+          "desc": "冻结，纠缠，禁锢，支配，怒噪，强烈震荡，异梦，缠禁，恐惧，行动锁定，幸福傀儡，怨火灼身，麻痹。",
+          "param": []
+        },
+        "10000000": {
+          "name": "额外回合",
+          "desc": "获得1个不消耗回合数的额外回合，在此回合中无法插入施放终结技。",
+          "param": []
+        }
+      },
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            1,
+            3
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            1.1,
+            3
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            1.2,
+            3
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            1.3,
+            3
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            1.4,
+            3
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            1.5,
+            3
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            1.625,
+            3
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            1.75,
+            3
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            1.875,
+            3
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            2,
+            3
+          ]
+        },
+        "11": {
+          "level": 11,
+          "param_list": [
+            2.1,
+            3
+          ]
+        },
+        "12": {
+          "level": 12,
+          "param_list": [
+            2.2,
+            3
+          ]
+        },
+        "13": {
+          "level": 13,
+          "param_list": [
+            2.3,
+            3
+          ]
+        },
+        "14": {
+          "level": 14,
+          "param_list": [
+            2.4,
+            3
+          ]
+        },
+        "15": {
+          "level": 15,
+          "param_list": [
+            2.5,
+            3
+          ]
+        }
+      }
+    },
+    "151406": {
+      "id": 151406,
+      "name": "攻击",
+      "desc": "攻击敌人，进入战斗后削弱敌方目标对应属性韧性。",
+      "simple_desc": null,
+      "type": "MazeNormal",
+      "type_name": "",
+      "tag": "MazeAttack",
+      "sp_base": null,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        30,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": []
+        }
+      }
+    },
+    "151407": {
+      "id": 151407,
+      "name": "狩猎巡游",
+      "desc": "使用秘技后进入持续<unbreak>#1[i]</unbreak>秒的【巡游】状态。【巡游】状态下会快速向前移动，在快速移动的过程中可抵挡敌人的所有攻击。【巡游】状态下施放攻击或停止移动可以提前结束持续时间，主动攻击敌人进入战斗后，使自身获得<unbreak>#2[i]</unbreak>点【咬合力】并恢复<unbreak>#3[i]</unbreak>点能量，并对敌方全体造成等同于艾莲<unbreak>#4[i]%</unbreak>攻击力的冰属性伤害。",
+      "simple_desc": "使用秘技后进入【巡游】状态快速向前移动，【巡游】状态下主动攻击敌人进入战斗后，使自身<color=#f29e38ff>获得<color=#f29e38ff><unbreak>#2[i]</unbreak></color>点【咬合力】并恢复能量</color>，并对敌方全体造成少量冰属性伤害。",
+      "type": "Maze",
+      "type_name": "秘技",
+      "tag": "Enhance",
+      "sp_base": null,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        60,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            20,
+            3,
+            10,
+            0.5
+          ]
+        }
+      }
+    },
+    "151408": {
+      "id": 151408,
+      "name": "冰海潜游式",
+      "desc": "消耗所有【咬合力】，使主目标陷入【咬痕】状态并对其造成等同于艾莲<color=#f29e38ff><unbreak>#1[i]%</unbreak></color>攻击力的冰属性伤害，对相邻目标造成等同于艾莲<color=#f29e38ff><unbreak>#2[i]%</unbreak></color>攻击力的冰属性伤害。\\n激活条件：当【咬合力】大于等于3时激活【冰海潜游式】，消耗的【咬合力】大于3时，每额外消耗1个【咬合力】，则对随机敌方单体造成1次等同于艾莲<color=#f29e38ff><unbreak>#3[i]%</unbreak></color>攻击力的冰属性伤害，优先选择本次【冰海潜游式】的主目标及其相邻目标。\\n此次攻击不恢复战技点。",
+      "simple_desc": "消耗所有【咬合力】，对指定敌方单体造成<color=#f29e38ff>大量冰属性伤害</color>，对相邻目标造成冰属性伤害。消耗的【咬合力】大于3时，每额外消耗1个【咬合力】，就对敌方随机单体造成1次冰属性伤害。",
+      "type": "Normal",
+      "type_name": "普攻",
+      "tag": "Blast",
+      "sp_base": 20,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        60,
+        0,
+        30
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            2,
+            1.2,
+            1
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            2.4,
+            1.44,
+            1.2
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            2.8,
+            1.68,
+            1.4
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            3.2,
+            1.92,
+            1.6
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            3.6,
+            2.16,
+            1.8
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            4,
+            2.4,
+            2
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            4.4,
+            2.64,
+            2.2
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            4.8,
+            2.88,
+            2.4
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            5.2,
+            3.12,
+            2.6
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            5.6,
+            3.36,
+            2.8
+          ]
+        }
+      }
+    },
+    "151410": {
+      "id": 151410,
+      "name": "冰海潜游式",
+      "desc": null,
+      "simple_desc": null,
+      "type": "Normal",
+      "type_name": "普攻",
+      "tag": "Blast",
+      "sp_base": 20,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        60,
+        0,
+        30
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": []
+        },
+        "2": {
+          "level": 2,
+          "param_list": []
+        },
+        "3": {
+          "level": 3,
+          "param_list": []
+        },
+        "4": {
+          "level": 4,
+          "param_list": []
+        },
+        "5": {
+          "level": 5,
+          "param_list": []
+        },
+        "6": {
+          "level": 6,
+          "param_list": []
+        },
+        "7": {
+          "level": 7,
+          "param_list": []
+        },
+        "8": {
+          "level": 8,
+          "param_list": []
+        },
+        "9": {
+          "level": 9,
+          "param_list": []
+        },
+        "10": {
+          "level": 10,
+          "param_list": []
+        }
+      }
+    },
+    "151412": {
+      "id": 151412,
+      "name": "利齿修剪法",
+      "desc": null,
+      "simple_desc": null,
+      "type": "Normal",
+      "type_name": "普攻",
+      "tag": "SingleAttack",
+      "sp_base": 20,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        30,
+        0,
+        0
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": []
+        },
+        "2": {
+          "level": 2,
+          "param_list": []
+        },
+        "3": {
+          "level": 3,
+          "param_list": []
+        },
+        "4": {
+          "level": 4,
+          "param_list": []
+        },
+        "5": {
+          "level": 5,
+          "param_list": []
+        },
+        "6": {
+          "level": 6,
+          "param_list": []
+        },
+        "7": {
+          "level": 7,
+          "param_list": []
+        },
+        "8": {
+          "level": 8,
+          "param_list": []
+        },
+        "9": {
+          "level": 9,
+          "param_list": []
+        },
+        "10": {
+          "level": 10,
+          "param_list": []
+        }
+      }
+    },
+    "151418": {
+      "id": 151418,
+      "name": "冰海潜游式",
+      "desc": null,
+      "simple_desc": null,
+      "type": "Normal",
+      "type_name": "普攻",
+      "tag": "Blast",
+      "sp_base": 20,
+      "bp_need": -1,
+      "bp_add": null,
+      "show_stance_list": [
+        60,
+        0,
+        30
+      ],
+      "skill_combo_value_delta": null,
+      "related_ex_rank_id_list": [],
+      "extra": {},
+      "level": {
+        "1": {
+          "level": 1,
+          "param_list": [
+            2,
+            1.2
+          ]
+        },
+        "2": {
+          "level": 2,
+          "param_list": [
+            2.2,
+            1.44
+          ]
+        },
+        "3": {
+          "level": 3,
+          "param_list": [
+            2.4,
+            1.68
+          ]
+        },
+        "4": {
+          "level": 4,
+          "param_list": [
+            2.6,
+            1.92
+          ]
+        },
+        "5": {
+          "level": 5,
+          "param_list": [
+            2.8,
+            2.16
+          ]
+        },
+        "6": {
+          "level": 6,
+          "param_list": [
+            3,
+            2.4
+          ]
+        },
+        "7": {
+          "level": 7,
+          "param_list": [
+            3.25,
+            2.64
+          ]
+        },
+        "8": {
+          "level": 8,
+          "param_list": [
+            3.5,
+            2.88
+          ]
+        },
+        "9": {
+          "level": 9,
+          "param_list": [
+            3.75,
+            3.12
+          ]
+        },
+        "10": {
+          "level": 10,
+          "param_list": [
+            4,
+            3.36
+          ]
+        }
+      }
+    }
+  },
+  "skill_trees": {
+    "point01": {
+      "1": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": null,
+        "default_unlock": true,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "2": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 6,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "3": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "4": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 4,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "5": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "6": {
+        "anchor": "Point01",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Normal.png",
+        "level_up_skill_id": [
+          151401,
+          151408,
+          151410,
+          151412,
+          151418
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 4,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 6,
+        "param_list": [],
+        "point_id": 1514001,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointNormal",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point02": {
+      "1": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": null,
+        "default_unlock": true,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "2": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 1,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 2500,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "3": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 6,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "4": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "5": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 4,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "6": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 30000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 7,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 6,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "7": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "8": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 80000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 5,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 4,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "9": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "10": {
+        "anchor": "Point02",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_BP.png",
+        "level_up_skill_id": [
+          151402
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 300000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 14,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514002,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointBPSkill",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point03": {
+      "1": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": null,
+        "default_unlock": true,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "2": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 1,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 2500,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "3": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 6,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "4": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "5": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 4,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "6": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 30000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 7,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 6,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "7": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "8": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 80000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 5,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 4,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "9": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "10": {
+        "anchor": "Point03",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Ultra.png",
+        "level_up_skill_id": [
+          151403
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 300000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 14,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514003,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointUltra",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point04": {
+      "1": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": null,
+        "default_unlock": true,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "2": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 1,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 2500,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "3": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 6,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "4": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "5": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 4,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "6": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 30000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 7,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 6,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "7": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "8": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 80000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 5,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 4,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "9": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      },
+      "10": {
+        "anchor": "Point04",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_Passive.png",
+        "level_up_skill_id": [
+          151404,
+          151405
+        ],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 300000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 14,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 10,
+        "param_list": [],
+        "point_id": 1514004,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointPassive",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point05": {
+      "1": {
+        "anchor": "Point05",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": null,
+        "default_unlock": true,
+        "icon": "SkillIcon_1514_Maze.png",
+        "level_up_skill_id": [
+          151407
+        ],
+        "material_list": [],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514007,
+        "point_name": null,
+        "point_desc": null,
+        "point_trigger_key": "PointMaze",
+        "point_type": 2,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point06": {
+      "1": {
+        "anchor": "Point06",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_SkillTree1.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [
+          0.64,
+          0.48
+        ],
+        "point_id": 1514101,
+        "point_name": "漫游模式",
+        "point_desc": "每有1名除艾莲以外的我方目标为艾莲提供至少1个仍在生效的增益效果，艾莲的暴击伤害提高<unbreak>#1[i]%</unbreak>，最多计入2名我方目标。计入2名我方目标时，艾莲造成的伤害额外提高<unbreak>#2[i]%</unbreak>。",
+        "point_trigger_key": "PointB1",
+        "point_type": 3,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point07": {
+      "1": {
+        "anchor": "Point07",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_SkillTree2.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [
+          3,
+          0.1,
+          2
+        ],
+        "point_id": 1514102,
+        "point_name": "潜水状态",
+        "point_desc": "战斗开始时，艾莲获得<unbreak>#1[i]</unbreak>点【咬合力】。当【咬合力】达到上限后，艾莲每额外获得 1 点【咬合力】，使艾莲行动提前 <unbreak>#2[i]%</unbreak>，该效果艾莲每回合可触发<unbreak>#3[i]</unbreak>次，艾莲自身回合结束时重置该次数。",
+        "point_trigger_key": "PointB2",
+        "point_type": 3,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point08": {
+      "1": {
+        "anchor": "Point08",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "SkillIcon_1514_SkillTree3.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 241,
+            "item_num": 1,
+            "rarity": "SuperRare"
+          },
+          {
+            "item_id": 110501,
+            "item_num": 1,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [
+          1
+        ],
+        "point_id": 1514103,
+        "point_name": "用餐礼仪",
+        "point_desc": "【鲨牙布】攻击目标后，艾莲获得<unbreak>#1[i]</unbreak>点【咬合力】，该效果每次【鲨牙布】行动最多触发1次。",
+        "point_trigger_key": "PointB3",
+        "point_type": 3,
+        "pre_point": [],
+        "status_add_list": [],
+        "extra": {}
+      }
+    },
+    "point09": {
+      "1": {
+        "anchor": "Point09",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": 1,
+        "default_unlock": false,
+        "icon": "IconCriticalChance.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 2500,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 2,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514201,
+        "point_name": "暴击率强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS1",
+        "point_type": 1,
+        "pre_point": [],
+        "status_add_list": [
+          {
+            "property_type": "CriticalChanceBase",
+            "value": 0.027,
+            "name": "暴击率"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point10": {
+      "1": {
+        "anchor": "Point10",
+        "avatar_promotion_limit": 2,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconIceAddedRatio.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 5000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110111,
+            "item_num": 3,
+            "rarity": "NotNormal"
+          },
+          {
+            "item_id": 111011,
+            "item_num": 6,
+            "rarity": "NotNormal"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514202,
+        "point_name": "伤害强化•冰",
+        "point_desc": null,
+        "point_trigger_key": "PointS2",
+        "point_type": 1,
+        "pre_point": [
+          1514101
+        ],
+        "status_add_list": [
+          {
+            "property_type": "IceAddedRatio",
+            "value": 0.032,
+            "name": "冰属性伤害提高"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point11": {
+      "1": {
+        "anchor": "Point11",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconCriticalChance.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514203,
+        "point_name": "暴击率强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS3",
+        "point_type": 1,
+        "pre_point": [
+          1514202
+        ],
+        "status_add_list": [
+          {
+            "property_type": "CriticalChanceBase",
+            "value": 0.027,
+            "name": "暴击率"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point12": {
+      "1": {
+        "anchor": "Point12",
+        "avatar_promotion_limit": 3,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconSpeed.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 10000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 3,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 3,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514204,
+        "point_name": "速度强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS4",
+        "point_type": 1,
+        "pre_point": [
+          1514203
+        ],
+        "status_add_list": [
+          {
+            "property_type": "SpeedDelta",
+            "value": 2,
+            "name": "速度"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point13": {
+      "1": {
+        "anchor": "Point13",
+        "avatar_promotion_limit": 4,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconCriticalChance.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 20000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110112,
+            "item_num": 5,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 111012,
+            "item_num": 4,
+            "rarity": "Rare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514205,
+        "point_name": "暴击率强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS5",
+        "point_type": 1,
+        "pre_point": [
+          1514102
+        ],
+        "status_add_list": [
+          {
+            "property_type": "CriticalChanceBase",
+            "value": 0.04,
+            "name": "暴击率"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point14": {
+      "1": {
+        "anchor": "Point14",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconIceAddedRatio.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514206,
+        "point_name": "伤害强化•冰",
+        "point_desc": null,
+        "point_trigger_key": "PointS6",
+        "point_type": 1,
+        "pre_point": [
+          1514205
+        ],
+        "status_add_list": [
+          {
+            "property_type": "IceAddedRatio",
+            "value": 0.048,
+            "name": "冰属性伤害提高"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point15": {
+      "1": {
+        "anchor": "Point15",
+        "avatar_promotion_limit": 5,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconCriticalChance.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 45000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 3,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514207,
+        "point_name": "暴击率强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS7",
+        "point_type": 1,
+        "pre_point": [
+          1514206
+        ],
+        "status_add_list": [
+          {
+            "property_type": "CriticalChanceBase",
+            "value": 0.04,
+            "name": "暴击率"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point16": {
+      "1": {
+        "anchor": "Point16",
+        "avatar_promotion_limit": 6,
+        "avatar_level_limit": null,
+        "default_unlock": false,
+        "icon": "IconSpeed.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514208,
+        "point_name": "速度强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS8",
+        "point_type": 1,
+        "pre_point": [
+          1514103
+        ],
+        "status_add_list": [
+          {
+            "property_type": "SpeedDelta",
+            "value": 3,
+            "name": "速度"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point17": {
+      "1": {
+        "anchor": "Point17",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": 75,
+        "default_unlock": false,
+        "icon": "IconIceAddedRatio.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514209,
+        "point_name": "伤害强化•冰",
+        "point_desc": null,
+        "point_trigger_key": "PointS9",
+        "point_type": 1,
+        "pre_point": [
+          1514208
+        ],
+        "status_add_list": [
+          {
+            "property_type": "IceAddedRatio",
+            "value": 0.064,
+            "name": "冰属性伤害提高"
+          }
+        ],
+        "extra": {}
+      }
+    },
+    "point18": {
+      "1": {
+        "anchor": "Point18",
+        "avatar_promotion_limit": null,
+        "avatar_level_limit": 80,
+        "default_unlock": false,
+        "icon": "IconCriticalChance.png",
+        "level_up_skill_id": [],
+        "material_list": [
+          {
+            "item_id": 2,
+            "item_num": 160000,
+            "rarity": "Rare"
+          },
+          {
+            "item_id": 110113,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          },
+          {
+            "item_id": 111013,
+            "item_num": 8,
+            "rarity": "VeryRare"
+          }
+        ],
+        "max_level": 1,
+        "param_list": [],
+        "point_id": 1514210,
+        "point_name": "暴击率强化",
+        "point_desc": null,
+        "point_trigger_key": "PointS10",
+        "point_type": 1,
+        "pre_point": [
+          1514208
+        ],
+        "status_add_list": [
+          {
+            "property_type": "CriticalChanceBase",
+            "value": 0.053,
+            "name": "暴击率"
+          }
+        ],
+        "extra": {}
+      }
+    }
+  },
+  "enhanced": {},
+  "memosprite": {},
+  "unique": {},
+  "stats": {
+    "0": {
+      "attack_base": 102.96,
+      "attack_add": 5.148,
+      "defence_base": 72.6,
+      "defence_add": 3.63,
+      "hp_base": 163.68,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 4000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111011,
+          "item_num": 5,
+          "rarity": "NotNormal"
+        }
+      ]
+    },
+    "1": {
+      "attack_base": 144.144,
+      "attack_add": 5.148,
+      "defence_base": 101.64,
+      "defence_add": 3.63,
+      "hp_base": 229.152,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 8000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111011,
+          "item_num": 10,
+          "rarity": "NotNormal"
+        }
+      ]
+    },
+    "2": {
+      "attack_base": 185.328,
+      "attack_add": 5.148,
+      "defence_base": 130.68,
+      "defence_add": 3.63,
+      "hp_base": 294.624,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 16000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111012,
+          "item_num": 6,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 110433,
+          "item_num": 3,
+          "rarity": "VeryRare"
+        }
+      ]
+    },
+    "3": {
+      "attack_base": 226.512,
+      "attack_add": 5.148,
+      "defence_base": 159.72,
+      "defence_add": 3.63,
+      "hp_base": 360.096,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 40000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111012,
+          "item_num": 9,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 110433,
+          "item_num": 7,
+          "rarity": "VeryRare"
+        }
+      ]
+    },
+    "4": {
+      "attack_base": 267.696,
+      "attack_add": 5.148,
+      "defence_base": 188.76,
+      "defence_add": 3.63,
+      "hp_base": 425.568,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 80000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111013,
+          "item_num": 6,
+          "rarity": "VeryRare"
+        },
+        {
+          "item_id": 110433,
+          "item_num": 20,
+          "rarity": "VeryRare"
+        }
+      ]
+    },
+    "5": {
+      "attack_base": 308.88,
+      "attack_add": 5.148,
+      "defence_base": 217.8,
+      "defence_add": 3.63,
+      "hp_base": 491.04,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": [
+        {
+          "item_id": 2,
+          "item_num": 160000,
+          "rarity": "Rare"
+        },
+        {
+          "item_id": 111013,
+          "item_num": 9,
+          "rarity": "VeryRare"
+        },
+        {
+          "item_id": 110433,
+          "item_num": 35,
+          "rarity": "VeryRare"
+        }
+      ]
+    },
+    "6": {
+      "attack_base": 350.064,
+      "attack_add": 5.148,
+      "defence_base": 246.84,
+      "defence_add": 3.63,
+      "hp_base": 556.512,
+      "hp_add": 8.184,
+      "speed_base": 96,
+      "critical_chance": 0.05,
+      "critical_damage": 0.5,
+      "base_aggro": 125,
+      "cost": []
+    }
+  },
+  "relics": {
+    "avatar_id": 1514,
+    "set4_id_list": [
+      134,
+      102
+    ],
+    "set2_id_list": [
+      309,
+      301,
+      326
+    ],
+    "property_list3": [
+      "CriticalChanceBase",
+      "CriticalDamageBase"
+    ],
+    "property_list4": [
+      "SpeedDelta",
+      "AttackAddedRatio"
+    ],
+    "property_list5": [
+      "IceAddedRatio",
+      "AttackAddedRatio"
+    ],
+    "property_list6": [
+      "SPRatioBase",
+      "AttackAddedRatio"
+    ],
+    "property_list": [
+      {
+        "relic_type": "BODY",
+        "property_type": "CriticalChanceBase"
+      },
+      {
+        "relic_type": "FOOT",
+        "property_type": "SpeedDelta"
+      },
+      {
+        "relic_type": "NECK",
+        "property_type": "IceAddedRatio"
+      },
+      {
+        "relic_type": "OBJECT",
+        "property_type": "SPRatioBase"
+      }
+    ],
+    "sub_affix_property_list": [
+      "CriticalChanceBase",
+      "CriticalDamageBase",
+      "AttackAddedRatio",
+      "SpeedDelta"
+    ],
+    "score_rank_list": [
+      346,
+      288
+    ]
+  },
+  "lightcones": [
+    23066,
+    24000,
+    23015
+  ],
+  "teams": [
+    {
+      "avatar_id": 1514,
+      "team_id": 1,
+      "position": 1,
+      "member_list": [
+        1515,
+        1512,
+        1409
+      ],
+      "backup_list1": [],
+      "backup_list2": [
+        1403,
+        1507,
+        1415,
+        1306,
+        1313,
+        1309,
+        8007,
+        1406,
+        1218
+      ],
+      "backup_list3": [
+        1503,
+        1414,
+        1217,
+        1222,
+        1304,
+        1208,
+        1203,
+        1301
+      ],
+      "backup_group_list1": [],
+      "backup_group_list2": [],
+      "backup_group_list3": []
+    }
+  ],
+  "skin": {}
+}

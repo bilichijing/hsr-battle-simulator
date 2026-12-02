@@ -1,0 +1,832 @@
+pub mod ai;
+pub mod av;
+pub mod buff;
+pub mod characters;
+pub mod damage;
+pub mod data;
+pub mod enemy;
+pub mod gear;
+pub mod optimizer;
+pub mod server;
+pub mod sim;
+pub mod stats;
+pub mod types;
+
+#[cfg(test)]
+mod tests {
+    use crate::damage::{calc_defense_zone, calc_res_zone};
+    use crate::data::{load_freesr, load_game_data};
+    use crate::sim::{BattleSim, ID_ASTRA, ID_ELLEN, ID_HUOHUO, ID_ROBINS};
+    use crate::types::{ActionChoice, SimConfig};
+    use std::path::Path;
+
+    fn load_default_sim(cfg: SimConfig) -> BattleSim {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        BattleSim::new(gd, &fsr, cfg).unwrap()
+    }
+
+    #[test]
+    fn test_freesr_panel_calculation_and_dynamic_reimport() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let sim = BattleSim::new(gd.clone(), &fsr, SimConfig::default()).unwrap();
+
+        // Verify valid panel calculation & 6-piece relic parsing from current freesr-data.json
+        let ellen_hp = sim.build(ID_ELLEN).out_of_combat_panel.hp;
+        let ellen_atk = sim.build(ID_ELLEN).out_of_combat_panel.atk;
+        assert!(ellen_hp > 2000.0 && ellen_atk > 1500.0);
+        assert_eq!(sim.build(ID_ELLEN).relic_pieces.len(), 6);
+        // Verify Huohuo LC 21007 (同一种心情 S5) unconditional +20% Outgoing Healing panel bonus when equipped
+        if sim.build(ID_HUOHUO).lightcone_id == "21007" {
+            assert!(
+                sim.build(ID_HUOHUO).out_of_combat_panel.outgoing_heal >= 0.20 - 1e-6,
+                "LC 21007 should grant unconditional Outgoing Healing on panel"
+            );
+        }
+
+        // Now simulate importing a modified freesr-data.json:
+        // Change Ellen's boots (slot 4) to HP% (main=1) at Lv12 and set rank=0!
+        let mut fsr2 = fsr.clone();
+        if let Some(av) = fsr2.avatars.get_mut(ID_ELLEN) {
+            if let Some(d) = av.data.as_mut() {
+                d.rank = Some(0);
+            }
+        }
+        let mut orig_boots_main = 0u32;
+        for r in &mut fsr2.relics {
+            if r.equip_avatar == Some(1514) && r.relic_id % 10 == 4 {
+                orig_boots_main = r.main_affix_id;
+                r.main_affix_id = 1; // HP%
+                r.level = Some(12);  // Lv12 -> 6.912% + 2.4192% * 12 = 35.9424% HP%
+            }
+        }
+        let sim2 = BattleSim::new(gd, &fsr2, SimConfig::default()).unwrap();
+        assert_eq!(sim2.build(ID_ELLEN).rank, 0);
+        if orig_boots_main != 1 {
+            let expected_hp_gain = sim.build(ID_ELLEN).base_stats.hp_base * (0.06912 + 0.024192 * 12.0);
+            assert!(
+                ((sim2.build(ID_ELLEN).out_of_combat_panel.hp - ellen_hp) - expected_hp_gain).abs() < 0.05,
+                "Dynamic freesr import should accurately recompute Lv12 HP% main affix"
+            );
+        }
+        if orig_boots_main == 2 {
+            assert!(sim2.build(ID_ELLEN).out_of_combat_panel.atk < ellen_atk - 500.0);
+        }
+    }
+
+    #[test]
+    fn test_ellen_technique_order_and_real_game_12884() {
+        let sim = load_default_sim(SimConfig::default());
+
+        // Battle-start technique order must be: RobinS -> Huohuo -> Ellen -> Astra (OnWaveStart auto-Skill)
+        let tech_actors: Vec<&str> = sim
+            .logs
+            .iter()
+            .filter(|l| l.action_kind == "technique")
+            .map(|l| l.actor_id.as_str())
+            .collect();
+        assert_eq!(tech_actors, vec![ID_ROBINS, ID_HUOHUO, ID_ELLEN, ID_ASTRA]);
+
+        // Verify Ellen's Technique hit used RobinS A2 【偏离和弦】 at hyper=7 (+1468 ATK) and NOT Astra's 游梦序曲 (+1099 ATK)
+        let ellen_tech = sim
+            .logs
+            .iter()
+            .find(|l| l.actor_id == ID_ELLEN && l.action_kind == "technique")
+            .expect("Ellen technique log must exist");
+        let hit = ellen_tech.hits.first().expect("Ellen technique must deal a hit");
+        let r_hp = sim.build(ID_ROBINS).out_of_combat_panel.hp;
+        let expected_chord_atk = r_hp * (0.16 + 7.0 * 0.004);
+        let expected_ellen_atk = sim.build(ID_ELLEN).out_of_combat_panel.atk + expected_chord_atk;
+        assert!(
+            (hit.breakdown.base_stat_value - expected_ellen_atk).abs() < 0.05,
+            "Ellen technique ATK {} should equal OOC ATK + chord ATK {} (no Astra Skill02!)",
+            hit.breakdown.base_stat_value,
+            expected_ellen_atk
+        );
+        // On current freesr-data.json (Ellen E2 ATK 3004.63, RobinS HP 7809.44), exact damage matches real game 12884!
+        if (sim.build(ID_ELLEN).out_of_combat_panel.atk - 3004.6314).abs() < 0.1
+            && (r_hp - 7809.4414).abs() < 0.1
+        {
+            assert!(
+                (expected_chord_atk - 1468.17).abs() < 0.1,
+                "expected_chord_atk={}",
+                expected_chord_atk
+            );
+            assert_eq!(
+                hit.damage.floor() as i64,
+                12884,
+                "Ellen technique damage {} should match real-game 12884!",
+                hit.damage
+            );
+        }
+    }
+
+    #[test]
+    fn test_robins_a2_chord_is_snapshotted_not_dynamic() {
+        let mut sim = load_default_sim(SimConfig::default());
+
+        // Right after battle start, Ellen holds 【偏离和弦】 snapshotted at hyper=7
+        assert!((sim.robins.hyper_value - 7.0).abs() < 1e-6);
+        let chord_at_7 = sim
+            .buffs
+            .get("robins_a2_chord", ID_ELLEN)
+            .expect("Ellen must have robins_a2_chord after Technique")
+            .bonus_per_stack
+            .atk_convert;
+        let r_hp = sim.build(ID_ROBINS).out_of_combat_panel.hp;
+        assert!((chord_at_7 - r_hp * (0.16 + 7.0 * 0.004)).abs() < 1e-4);
+
+        // Another ally raises hyper_value significantly (7 -> 27) and dynamic buffs refresh:
+        // Ellen's 【偏离和弦】 MUST stay frozen at hyper=7!
+        let mut dummy_log = sim.make_log(ID_ASTRA, "耀嘉音", "test", "气氛值变化测试", 0.0);
+        sim.robins_add_hyper(ID_ASTRA, 20.0, false, &mut dummy_log);
+        sim.refresh_dynamic_buffs();
+        assert!((sim.robins.hyper_value - 27.0).abs() < 1e-6);
+        let chord_after_other = sim
+            .buffs
+            .get("robins_a2_chord", ID_ELLEN)
+            .unwrap()
+            .bonus_per_stack
+            .atk_convert;
+        assert!(
+            (chord_after_other - chord_at_7).abs() < 1e-9,
+            "Ellen's 【偏离和弦】 must NOT dynamically update when another ally raises hyper_value ({} vs {})",
+            chord_after_other,
+            chord_at_7
+        );
+
+        // Only when Ellen herself attacks again does her 【偏离和弦】 re-snapshot at the new hyper_value (27 + 1 = 28)!
+        sim.on_ally_attack_start(&mut dummy_log, ID_ELLEN, crate::types::SkillType::Normal, false);
+        assert!((sim.robins.hyper_value - 28.0).abs() < 1e-6);
+        let chord_at_28 = sim
+            .buffs
+            .get("robins_a2_chord", ID_ELLEN)
+            .unwrap()
+            .bonus_per_stack
+            .atk_convert;
+        assert!(
+            (chord_at_28 - r_hp * (0.16 + 28.0 * 0.004)).abs() < 1e-4,
+            "Ellen's 【偏离和弦】 should update to hyper=28 upon Ellen's next attack: got {}",
+            chord_at_28
+        );
+    }
+
+    #[test]
+    fn test_astra_music_note_stacks_before_hit_damage() {
+        let mut cfg = SimConfig::default();
+        // Use baseline Huohuo Basic at #11 so we match the exact #13 8-stack real-game verification scenario
+        cfg.ai_policy.huohuo_skill_to_cap_ult = false;
+        let mut sim = load_default_sim(cfg);
+        sim.run_auto();
+
+        // Action #3 Ellen Technique still deals 12884 (0 stacks during hit, 1 stack after hit)
+        let ellen_tech = sim
+            .logs
+            .iter()
+            .find(|l| l.actor_id == ID_ELLEN && l.action_kind == "technique")
+            .expect("Ellen technique must exist");
+        assert!(ellen_tech.notes.iter().any(|n| n.contains("切分音(1层")));
+
+        // First Ellen Enhanced Basic (#13 冰海潜游式):
+        //   #3 Technique (+1) + #8 Astra EnhancedBasic (+2) + #9 Sharkboo (+1) + #11 Huohuo Basic (+2)
+        //   + #13 Ellen EnhancedBasic (+2 BEFORE hit damage!) = 8 stacks (+40% Basic DMG)
+        let first_eb = sim
+            .logs
+            .iter()
+            .find(|l| l.actor_id == ID_ELLEN && l.action_kind == "enhanced_basic")
+            .expect("Ellen first enhanced basic must exist");
+        assert!(
+            first_eb.notes.iter().any(|n| n.contains("切分音(8层)")),
+            "First Ellen 冰海潜游式 should stack 切分音 to 8 BEFORE hit damage, notes={:?}",
+            first_eb.notes
+        );
+        // Verify exact dmg_bonus_total includes 8 stacks (40%) + A6 (40%) + 134 4pc (36%) + RobinS buffs + Ellen buffs = 278.28%
+        let main_hit = first_eb.hits.first().expect("main hit");
+        if (sim.build(ID_ELLEN).out_of_combat_panel.atk - 3004.6314).abs() < 0.1 {
+            assert!(
+                (main_hit.breakdown.dmg_bonus_total - 2.7828).abs() < 1e-4,
+                "Expected dmg_bonus_total 2.7828 (8 stacks = +40% Basic DMG), got {}",
+                main_hit.breakdown.dmg_bonus_total
+            );
+        }
+    }
+
+    #[test]
+    fn test_lc_21018_ddd_and_lc_21007_shared_feeling() {
+        let mut sim = load_default_sim(SimConfig::default());
+
+        // Test LC 21018 (舞！舞！舞！) on Astra when equipped
+        if sim.build(ID_ASTRA).lightcone_id == "21018" {
+            let ellen_av_before = sim.queue.get(ID_ELLEN).unwrap().current_av;
+            let ellen_spd = sim.final_stats(ID_ELLEN).spd;
+            let adv = sim.build(ID_ASTRA).lightcone_params[0];
+            sim.energies.insert(ID_ASTRA.to_string(), sim.max_energy(ID_ASTRA));
+            sim.execute_ultimate(ID_ASTRA, None).unwrap();
+            let ellen_av_after = sim.queue.get(ID_ELLEN).unwrap().current_av;
+            let expected_delta = (crate::av::AV_PER_ACTION / ellen_spd) * adv;
+            assert!(
+                (ellen_av_before - ellen_av_after) >= expected_delta - 1.0,
+                "LC 21018 DDD should advance Ellen by {:.0}% (before={}, after={})",
+                adv * 100.0,
+                ellen_av_before,
+                ellen_av_after
+            );
+        }
+
+        // Test LC 21007 (同一种心情) on Huohuo when equipped
+        let mut sim2 = load_default_sim(SimConfig::default());
+        if sim2.build(ID_HUOHUO).lightcone_id == "21007" {
+            sim2.energies.insert(ID_ELLEN.to_string(), 0.0);
+            let ellen_err = sim2.final_stats(ID_ELLEN).energy_regen;
+            let e_base = sim2.build(ID_HUOHUO).lightcone_params[1];
+            let mut log = sim2.make_log(ID_HUOHUO, "藿藿", "skill", "测试同一种心情", 0.0);
+            sim2.gear_on_after_skill(ID_HUOHUO, crate::types::SkillType::Skill, &mut log);
+            assert!(
+                (sim2.energy(ID_ELLEN) - e_base * (1.0 + ellen_err)).abs() < 1e-4,
+                "LC 21007 should restore {}*(1+ERR) energy to Ellen, got {}",
+                e_base,
+                sim2.energy(ID_ELLEN)
+            );
+        }
+    }
+
+    #[test]
+    fn test_defense_ignore_clamped_at_100_percent() {
+        // Ellen E1 36% + LC 23066 24% + RobinS Fever 50% = 110% -> must clamp to 100%!
+        let def_100 = calc_defense_zone(80, 95, 1.0, 0.0);
+        let def_110 = calc_defense_zone(80, 95, 1.10, 0.0);
+        assert!((def_100 - 1.0).abs() < 1e-9);
+        assert!((def_110 - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_res_pen_clamping() {
+        // Base 0% - 18% RobinS E2 = -18% -> res zone 1.18
+        assert!((calc_res_zone(0.0, 0.18) - 1.18).abs() < 1e-9);
+        // Extreme res pen clamps at -100% -> 2.0
+        assert!((calc_res_zone(0.0, 1.50) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_300av_auto_simulation_completes_and_triggers_core_mechanics() {
+        let mut sim = load_default_sim(SimConfig::default());
+        sim.run_auto();
+        let rep = sim.build_report();
+        assert!(rep.finished);
+        assert!((rep.total_av - 300.0).abs() < 1e-6);
+        assert!(rep.total_damage > 1_000_000.0, "total_damage={}", rep.total_damage);
+        // Ellen should be top DPS
+        let ellen_dmg = rep.characters.iter().find(|c| c.char_id == ID_ELLEN).unwrap().total_damage;
+        let astra_dmg = rep.characters.iter().find(|c| c.char_id == ID_ASTRA).unwrap().total_damage;
+        let robins_dmg = rep.characters.iter().find(|c| c.char_id == ID_ROBINS).unwrap().total_damage;
+        assert!(ellen_dmg > astra_dmg);
+        assert!(robins_dmg > 0.0, "RobinS & Servant should deal damage");
+        // Dummy with 300 toughness should break within 300 AV
+        assert!(rep.enemies[0].is_broken, "300 toughness dummy should be broken within 300 AV");
+        // Verify zero-link chain triggered
+        assert!(rep.logs.iter().any(|l| l.skill_name.contains("零号连线")));
+        // Verify Fever & Servant skill triggered
+        assert!(rep.logs.iter().any(|l| l.skill_name.contains("叽叽啾啾四重奏")));
+    }
+
+    #[test]
+    fn test_interactive_step_and_undo() {
+        let mut sim = load_default_sim(SimConfig::default());
+        let first = sim.advance_to_next_player_turn();
+        assert!(first.is_some());
+        let av0 = sim.total_av;
+        let log_cnt0 = sim.logs.len();
+        sim.push_history();
+        sim.execute_player_action(ActionChoice::Basic).unwrap();
+        assert!(sim.logs.len() > log_cnt0);
+        assert!(sim.undo());
+        assert!((sim.total_av - av0).abs() < 1e-9);
+        assert_eq!(sim.logs.len(), log_cnt0);
+    }
+
+    #[test]
+    fn test_servant_speed_in_fever() {
+        let mut sim = load_default_sim(SimConfig::default());
+        let r_ooc_spd = sim.build(ID_ROBINS).out_of_combat_panel.spd;
+        let has_323 = sim.build(ID_ROBINS).relic_sets.get("323").copied().unwrap_or(0) >= 2;
+        let hh_e1 = sim.build(ID_HUOHUO).rank >= 1;
+        let pct = (if has_323 { 0.08 } else { 0.0 }) + (if hh_e1 { 0.12 } else { 0.0 });
+        let expected_spd = r_ooc_spd * 1.80 * (1.0 + pct);
+
+        sim.run_auto();
+        let fever_log = sim
+            .logs
+            .iter()
+            .find(|l| l.notes.iter().any(|n| n.contains("【Fever】开启")))
+            .expect("Team should enter Fever");
+        let note = fever_log
+            .notes
+            .iter()
+            .find(|n| n.contains("【Fever】开启"))
+            .unwrap();
+        let expected_str = format!("{:.1}速", expected_spd);
+        assert!(
+            note.contains(&expected_str),
+            "Unexpected Fever servant speed note: {} (expected {})",
+            note,
+            expected_str
+        );
+    }
+
+    #[test]
+    fn test_huohuo_divine_provision_triggers_on_servant_turn() {
+        let mut sim = load_default_sim(SimConfig::default());
+        sim.run_auto();
+        let has_servant_heal = sim.logs.iter().any(|l| {
+            l.actor_id == ID_HUOHUO
+                && l.skill_name.contains("禳命触发")
+                && l.notes.iter().any(|n| n.contains("晴空乐手"))
+        });
+        assert!(
+            has_servant_heal,
+            "Enhanced Huohuo 【禳命】 should trigger on Memosprite 晴空乐手 turn start"
+        );
+    }
+
+    #[test]
+    fn test_damage_accounting_invariants_1_and_3_targets() {
+        for enemy_count in [1usize, 3usize] {
+            let mut cfg = SimConfig::default();
+            cfg.enemy_count = enemy_count;
+            let mut sim = load_default_sim(cfg);
+            sim.run_auto();
+            let rep = sim.build_report();
+            let sum_chars: f64 = rep.characters.iter().map(|c| c.total_damage).sum();
+            let sum_logs: f64 = rep.logs.iter().map(|l| l.total_damage).sum();
+            let sum_enemies: f64 = rep.enemies.iter().map(|e| e.total_damage_taken).sum();
+            assert!((sum_chars - rep.total_damage).abs() < 1e-3);
+            assert!((sum_logs - rep.total_damage).abs() < 1e-3);
+            assert!((sum_enemies - rep.total_damage).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn test_astra_no_recursive_atk_conversion_and_e0_vs_freesr() {
+        let mut sim_freesr = load_default_sim(SimConfig::default());
+        sim_freesr.run_auto();
+        let rep_freesr = sim_freesr.build_report();
+
+        // Astra's non-convertible ATK must remain strictly less than total ATK when Skill02 is active
+        let astra_panel = &rep_freesr
+            .characters
+            .iter()
+            .find(|c| c.char_id == ID_ASTRA)
+            .unwrap()
+            .current_panel;
+        assert!(astra_panel.atk_non_convert < astra_panel.atk);
+
+        // E0 team must deal strictly less damage than freesr E1/E1/E2/E1 team
+        let mut cfg_e0 = SimConfig::default();
+        cfg_e0.rank_overrides.insert(ID_ELLEN.to_string(), 0);
+        cfg_e0.rank_overrides.insert(ID_ASTRA.to_string(), 0);
+        cfg_e0.rank_overrides.insert(ID_ROBINS.to_string(), 0);
+        cfg_e0.rank_overrides.insert(ID_HUOHUO.to_string(), 0);
+        let mut sim_e0 = load_default_sim(cfg_e0);
+        sim_e0.run_auto();
+        let rep_e0 = sim_e0.build_report();
+        assert!(
+            rep_e0.total_damage < rep_freesr.total_damage * 0.65,
+            "E0 dmg ({}) should be significantly below E1/E1/E2/E1 dmg ({})",
+            rep_e0.total_damage,
+            rep_freesr.total_damage
+        );
+    }
+
+    #[test]
+    fn test_optimized_freesr_legality_and_performance() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let base_fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let opt_path = root.join("freesr-data").join("optimized-freesr-data.json");
+        if !opt_path.exists() {
+            return;
+        }
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let fsr_opt = load_freesr(&opt_path).unwrap();
+        assert_eq!(
+            fsr_opt.battle_config, base_fsr.battle_config,
+            "optimized-freesr-data.json must carry identical battle_config as freesr-data.json"
+        );
+        let mut sim = BattleSim::new(gd, &fsr_opt, SimConfig::default()).unwrap();
+
+        // 1. Strict lightcone legality constraints
+        assert_eq!(sim.build(ID_ELLEN).lightcone_id, crate::optimizer::ELLEN_LOCKED_LC);
+        assert_eq!(sim.build(ID_ELLEN).lightcone_rank, 1);
+        assert!(crate::optimizer::ASTRA_LEGAL_LCS.contains(&sim.build(ID_ASTRA).lightcone_id.as_str()));
+        assert!(crate::optimizer::ROBINS_LEGAL_LCS.contains(&sim.build(ID_ROBINS).lightcone_id.as_str()));
+        assert!(crate::optimizer::HUOHUO_LEGAL_LCS.contains(&sim.build(ID_HUOHUO).lightcone_id.as_str()));
+
+        // 2. Strict 5* Lv15 relic legality + per-char effective rolls <= 40 + single effective sub <= 20
+        for aid in [1514u32, 1515, 1512, 1217] {
+            let rels: Vec<_> = fsr_opt
+                .relics
+                .iter()
+                .filter(|r| r.equip_avatar == Some(aid))
+                .collect();
+            assert_eq!(rels.len(), 6);
+            let planar_set = rels
+                .iter()
+                .find(|r| r.relic_id % 10 == 5)
+                .map(|r| r.relic_set_id)
+                .unwrap_or(0);
+            let eff_ids = crate::optimizer::effective_sub_ids_for_char(aid, planar_set);
+            let mut eff_map = std::collections::BTreeMap::<u32, u32>::new();
+            let mut total_eff = 0u32;
+            for r in rels {
+                assert_eq!(r.level, Some(15));
+                let subs = r.sub_affixes.as_ref().unwrap();
+                assert_eq!(subs.len(), 4);
+                let sum_c: u32 = subs.iter().map(|s| s.count).sum();
+                let sum_st: u32 = subs.iter().map(|s| s.step).sum();
+                assert_eq!(sum_c, 9);
+                assert_eq!(sum_st, 9);
+                for s in subs {
+                    assert!((1..=6).contains(&s.count));
+                    if eff_ids.contains(&s.sub_affix_id) {
+                        *eff_map.entry(s.sub_affix_id).or_insert(0) += s.count;
+                        total_eff += s.count;
+                    }
+                }
+            }
+            assert!(
+                total_eff <= 40,
+                "Avatar {} total effective rolls {} > 40",
+                aid,
+                total_eff
+            );
+            for (sid, cnt) in eff_map {
+                assert!(
+                    cnt <= 20,
+                    "Avatar {} sub {} total count {} > 20",
+                    aid,
+                    sid,
+                    cnt
+                );
+            }
+        }
+
+        // 3. Auto simulation performance with upgraded default AI (4.7.54 Ellen mechanics + real-HSR TurnEnd split)
+        let mut base_sim = load_default_sim(SimConfig::default());
+        base_sim.run_auto();
+        sim.run_auto();
+        assert!(
+            sim.total_damage > base_sim.total_damage * 1.15 && sim.total_damage > 95_000_000.0,
+            "Optimized <=40/<=20 loadout should beat 4.7.54 baseline ({:.1}) by >15%, got {:.1}",
+            base_sim.total_damage,
+            sim.total_damage
+        );
+    }
+
+    #[test]
+    fn test_ellen_4754_eidolons_e1_e2_e4_e6() {
+        // 1. E1: +20% Ice RES PEN (NOT 36% DEF ignore!) on 冰海潜游式
+        let mut cfg_e1 = SimConfig::default();
+        cfg_e1.rank_overrides.insert(ID_ELLEN.to_string(), 1);
+        let mut sim1 = load_default_sim(cfg_e1);
+        sim1.ellen.charge_points = 6;
+        sim1.ellen_cast_enhanced_basic(false, "测试4.7.54-E1");
+        let eb1 = sim1
+            .logs
+            .iter()
+            .find(|l| l.skill_name == "测试4.7.54-E1")
+            .expect("E1 enhanced basic log");
+        let h1 = eb1.hits.first().expect("main hit");
+        // 1 primary + 3 bounces = 4 hits on single target
+        assert_eq!(eb1.hits.len(), 4);
+        // E1 gives 0% DEF ignore (only LC 23066 冰饮 12% + 好心情 12% = 24% DEF ignore)
+        assert!(
+            (h1.breakdown.def_ignore - 0.24).abs() < 1e-6,
+            "4.7.54 E1 should NOT add DEF ignore (expected 0.24 from LC, got {})",
+            h1.breakdown.def_ignore
+        );
+        // E1 gives +20% Ice RES PEN + RobinS E2 18% = 38% RES PEN -> res_zone = 1.38
+        assert!(
+            (h1.breakdown.res_zone - 1.38).abs() < 1e-6,
+            "4.7.54 E1 should add +20% Ice RES PEN (expected res_zone 1.38, got {})",
+            h1.breakdown.res_zone
+        );
+
+        // 2. E2: Sharkboo restores ONLY base 5*(1+ERR) energy (NO +5 E2 energy!), +1 extra Bite, +40% CDMG
+        let mut cfg_e2 = SimConfig::default();
+        cfg_e2.rank_overrides.insert(ID_ELLEN.to_string(), 2);
+        let mut sim2 = load_default_sim(cfg_e2);
+        sim2.energies.insert(ID_ELLEN.to_string(), 0.0);
+        sim2.ellen.charge_points = 0;
+        let err = sim2.final_stats(ID_ELLEN).energy_regen;
+        sim2.ellen_sharkboo_act(0.0);
+        let expected_e = 5.0 * (1.0 + err);
+        assert!(
+            (sim2.energy(ID_ELLEN) - expected_e).abs() < 1e-4,
+            "4.7.54 E2 Sharkboo should ONLY restore base 5*(1+ERR)={:.4} (no extra +5 E2 energy), got {:.4}",
+            expected_e,
+            sim2.energy(ID_ELLEN)
+        );
+        // A6 (+1) + E2 (+1) = 2 Bite
+        assert_eq!(sim2.ellen.charge_points, 2);
+        assert!(sim2.ellen.has_e2_cdmg_buff);
+
+        // 3. E4: +24% DEF ignore on 冰海潜游式 (LC 24% + E4 24% = 48%)
+        let mut cfg_e4 = SimConfig::default();
+        cfg_e4.rank_overrides.insert(ID_ELLEN.to_string(), 4);
+        let mut sim4 = load_default_sim(cfg_e4);
+        sim4.ellen.charge_points = 6;
+        sim4.ellen_cast_enhanced_basic(false, "测试4.7.54-E4");
+        let eb4 = sim4
+            .logs
+            .iter()
+            .find(|l| l.skill_name == "测试4.7.54-E4")
+            .expect("E4 enhanced basic log");
+        let h4 = eb4.hits.first().expect("main hit");
+        assert!(
+            (h4.breakdown.def_ignore - 0.48).abs() < 1e-6,
+            "4.7.54 E4 should add +24% DEF ignore (expected 0.48, got {})",
+            h4.breakdown.def_ignore
+        );
+        assert!(
+            (h4.breakdown.res_zone - 1.38).abs() < 1e-6,
+            "4.7.54 E4 should NOT add RES PEN (expected 1.38, got {})",
+            h4.breakdown.res_zone
+        );
+
+        // 4. E6: NO +3 extra bounces, +20% extra Ice RES PEN (total 58% -> 1.58), and max 2 【狂宴时刻】 stacks
+        let mut cfg_e6 = SimConfig::default();
+        cfg_e6.rank_overrides.insert(ID_ELLEN.to_string(), 6);
+        let mut sim6 = load_default_sim(cfg_e6);
+        sim6.ellen.charge_points = 6;
+        sim6.ellen_cast_enhanced_basic(false, "测试4.7.54-E6");
+        let eb6 = sim6
+            .logs
+            .iter()
+            .find(|l| l.skill_name == "测试4.7.54-E6")
+            .expect("E6 enhanced basic log");
+        // Still 1 primary + 3 bounces = 4 hits (NO +3 E6 bounces!)
+        assert_eq!(eb6.hits.len(), 4, "4.7.54 E6 must NOT add +3 bounces");
+        let h6 = eb6.hits.first().expect("main hit");
+        assert!(
+            (h6.breakdown.res_zone - 1.58).abs() < 1e-6,
+            "4.7.54 E6 should add +20% Ice RES PEN (expected res_zone 1.58, got {})",
+            h6.breakdown.res_zone
+        );
+        // Verify 【狂宴时刻】 stack cap is 2 (from param[1])
+        assert_eq!(sim6.gd().characters[ID_ELLEN].rank_params(6).get(1).copied(), Some(2.0));
+    }
+
+    #[test]
+    fn test_real_hsr_post_action_ult_before_turn_end_a4_and_ddd() {
+        // Real-game verified regression guardrail:
+        // When Ellen (E6) enters her normal turn with A4 already capped (2/2), casts 冰海潜游式 (hitting 240 E),
+        // and immediately inserts Ellen Q (post-action Ult BEFORE OnTurnEnd):
+        //   1) `active_turn_owner` is still Ellen and `a4_pull_count_this_cycle` is STILL 2/2 (NOT reset yet!).
+        //   2) Therefore Zero-Link + E6 +6 咬合力 triggers 0% A4 advance!
+        //   3) Only AFTER `finish_pending_turn_end()` (`OnTurnEnd` 05 28) does `a4_pull_count_this_cycle` reset to 0!
+        //   4) By contrast, if Ellen lets OnTurnEnd finish first and casts Q after OnTurnEnd, E6 +6 咬合力 gets full 2/2 (+20%) A4!
+        let mut cfg = SimConfig::default();
+        cfg.rank_overrides.insert(ID_ELLEN.to_string(), 6);
+        let mut sim_in_turn = load_default_sim(cfg.clone());
+
+        // Set up Ellen at the start of her normal turn with 2/2 A4 used and 6/6 Bite, 230/240 energy
+        sim_in_turn.queue.get_mut(ID_ELLEN).unwrap().current_av = 0.0;
+        sim_in_turn.active_turn_owner = Some(ID_ELLEN.to_string());
+        sim_in_turn.is_extra_turn = false;
+        sim_in_turn.turn_action_done = false;
+        sim_in_turn.pending_actor = Some((ID_ELLEN.to_string(), crate::av::UnitKind::Avatar));
+        sim_in_turn.ellen.charge_points = 6;
+        sim_in_turn.ellen.a4_pull_count_this_cycle = 2;
+        sim_in_turn.energies.insert(ID_ELLEN.to_string(), 230.0);
+
+        let mut sim_after_turn = sim_in_turn.clone();
+
+        // Branch A: Ellen A -> immediate Post-Action Ellen Q (BEFORE OnTurnEnd)
+        sim_in_turn.execute_player_action(ActionChoice::Basic).unwrap();
+        assert!(sim_in_turn.turn_action_done);
+        assert_eq!(sim_in_turn.active_turn_owner.as_deref(), Some(ID_ELLEN));
+        assert_eq!(
+            sim_in_turn.ellen.a4_pull_count_this_cycle, 2,
+            "A4 count must NOT reset before Ellen OnTurnEnd!"
+        );
+        let log_before_q = sim_in_turn.logs.len();
+        sim_in_turn.execute_ultimate(ID_ELLEN, None).unwrap();
+        let a4_triggered_in_q = sim_in_turn.logs[log_before_q..]
+            .iter()
+            .any(|l| l.notes.iter().any(|n| n.contains("艾莲潜水状态")));
+        assert!(
+            !a4_triggered_in_q,
+            "Post-action Ellen Q before OnTurnEnd must NOT trigger A4 when A4 was already 2/2!"
+        );
+        // Now OnTurnEnd fires -> resets A4 to 0 and applies ONLY E1 25% (no A4 20%!)
+        sim_in_turn.finish_pending_turn_end();
+        assert_eq!(sim_in_turn.ellen.a4_pull_count_this_cycle, 0);
+        let base_av = sim_in_turn.queue.get(ID_ELLEN).unwrap().base_av();
+        let av_in_turn = sim_in_turn.queue.get(ID_ELLEN).unwrap().current_av;
+        assert!(
+            (av_in_turn - base_av * 0.75).abs() < 1e-4,
+            "Expected AV = 0.75 * base_av ({:.3}), got {:.3}",
+            base_av * 0.75,
+            av_in_turn
+        );
+
+        // Branch B: Ellen A -> OnTurnEnd finishes first -> THEN Ellen Q (on next unit's turn)
+        sim_after_turn.execute_player_action(ActionChoice::Basic).unwrap();
+        sim_after_turn.finish_pending_turn_end();
+        assert_eq!(sim_after_turn.ellen.a4_pull_count_this_cycle, 0);
+        sim_after_turn.execute_ultimate(ID_ELLEN, None).unwrap();
+        assert_eq!(
+            sim_after_turn.ellen.a4_pull_count_this_cycle, 2,
+            "Ellen Q AFTER OnTurnEnd should trigger full 2/2 (+20%) A4 from E6 +6 咬合力!"
+        );
+        let av_after_turn = sim_after_turn.queue.get(ID_ELLEN).unwrap().current_av;
+        assert!(
+            (av_after_turn - base_av * 0.55).abs() < 1e-4,
+            "Expected AV = (0.75 - 0.20) * base_av ({:.3}), got {:.3}",
+            base_av * 0.55,
+            av_after_turn
+        );
+
+        // Branch C: Astra DDD timing split between pre-action (Phase 1) and post-action (Phase 3):
+        //   - Phase 1 (pre-action Q before Astra's E/A): current_av is 0, so DDD self-advance is wasted (0%)!
+        //   - Phase 3 (post-action Q right after Astra's E/A, before OnTurnEnd): queue.finish_turn ALREADY
+        //     reset Astra's AV to base_av, so DDD immediately advances Astra by full 24%!
+        let mut sim_ddd_pre = load_default_sim(SimConfig::default());
+        sim_ddd_pre.queue.get_mut(ID_ASTRA).unwrap().current_av = 0.0;
+        sim_ddd_pre.active_turn_owner = Some(ID_ASTRA.to_string());
+        sim_ddd_pre.is_extra_turn = false;
+        sim_ddd_pre.turn_action_done = false;
+        sim_ddd_pre.pending_actor = Some((ID_ASTRA.to_string(), crate::av::UnitKind::Avatar));
+        sim_ddd_pre
+            .energies
+            .insert(ID_ASTRA.to_string(), sim_ddd_pre.max_energy(ID_ASTRA));
+        let mut sim_ddd_post = sim_ddd_pre.clone();
+
+        // Phase 1: Q -> E/A -> OnTurnEnd => Astra AV equals full base_av (0% self-advance!)
+        sim_ddd_pre.execute_ultimate(ID_ASTRA, None).unwrap();
+        sim_ddd_pre.execute_player_action(ActionChoice::Basic).unwrap();
+        sim_ddd_pre.finish_pending_turn_end();
+        let astra_base_pre = sim_ddd_pre.queue.get(ID_ASTRA).unwrap().base_av();
+        let astra_av_pre = sim_ddd_pre.queue.get(ID_ASTRA).unwrap().current_av;
+        assert!(
+            (astra_av_pre - astra_base_pre).abs() < 1e-4,
+            "Pre-action DDD inside Astra's own normal turn must NOT self-advance Astra ({:.3} vs {:.3})",
+            astra_av_pre,
+            astra_base_pre
+        );
+
+        // Phase 3: E/A -> immediate Q (before OnTurnEnd!) -> OnTurnEnd => Astra gets FULL 24% DDD self-advance!
+        sim_ddd_post.execute_player_action(ActionChoice::Basic).unwrap();
+        assert!(sim_ddd_post.turn_action_done);
+        assert_eq!(sim_ddd_post.active_turn_owner.as_deref(), Some(ID_ASTRA));
+        sim_ddd_post.execute_ultimate(ID_ASTRA, None).unwrap();
+        sim_ddd_post.finish_pending_turn_end();
+        let astra_base_post = sim_ddd_post.queue.get(ID_ASTRA).unwrap().base_av();
+        let astra_av_post = sim_ddd_post.queue.get(ID_ASTRA).unwrap().current_av;
+        let ddd_adv = sim_ddd_post.build(ID_ASTRA).lightcone_params[0];
+        let expected_post = astra_base_post * (1.0 - ddd_adv);
+        assert!(
+            (astra_av_post - expected_post).abs() < 1e-4,
+            "Post-action DDD right after Astra E/A must advance Astra by full {:.0}% ({:.3} vs expected {:.3})",
+            ddd_adv * 100.0,
+            astra_av_post,
+            expected_post
+        );
+
+        // Branch D (verified by real-game Step 8-11 at 48.93 -> 73.89 AV):
+        // Ellen normal turn (A4=0/2) -> A (0.75*base) -> post-action Ellen Q (E6 uses A4 2/2 -> 0.55*base)
+        // -> Astra Zero-Link Extra Turn & Ellen E6 Extra Turn BOTH run BEFORE Ellen's normal OnTurnEnd!
+        // Therefore Astra Extra Turn sees A4 STILL 2/2 (0% advance!), Ellen E6 Extra Turn applies E1 -25%
+        // (-> 0.30*base, NOT 0.20*base!), and ONLY AFTER both Extra Turns finish does Ellen's OnTurnEnd reset A4 to 0/2!
+        let mut sim_extra = load_default_sim(cfg);
+        sim_extra.queue.get_mut(ID_ELLEN).unwrap().current_av = 0.0;
+        sim_extra.active_turn_owner = Some(ID_ELLEN.to_string());
+        sim_extra.pending_turn_end_owner = Some(ID_ELLEN.to_string());
+        sim_extra.is_extra_turn = false;
+        sim_extra.turn_action_done = false;
+        sim_extra.pending_actor = Some((ID_ELLEN.to_string(), crate::av::UnitKind::Avatar));
+        sim_extra.ellen.charge_points = 6;
+        sim_extra.ellen.a4_pull_count_this_cycle = 0;
+        sim_extra.energies.insert(ID_ELLEN.to_string(), 240.0);
+
+        // Step 8: Ellen normal A (resets AV to 0.75*base)
+        sim_extra.execute_player_action(ActionChoice::Basic).unwrap();
+        // Step 9: Post-action Ellen Q (E6 uses A4 2/2 -> AV 0.55*base; queues [Astra, Ellen] Extra Turns)
+        sim_extra.execute_ultimate(ID_ELLEN, None).unwrap();
+        assert_eq!(sim_extra.ellen.a4_pull_count_this_cycle, 2);
+        // Step 10: Astra Extra Turn runs BEFORE Ellen's OnTurnEnd -> A4 is STILL 2/2 -> 0% A4 advance!
+        let (ex1, _) = sim_extra.step_to_next_event().unwrap();
+        assert_eq!(ex1, ID_ASTRA);
+        assert_eq!(
+            sim_extra.ellen.a4_pull_count_this_cycle, 2,
+            "Astra Extra Turn must run BEFORE Ellen's normal OnTurnEnd (A4 stays 2/2)!"
+        );
+        sim_extra.execute_player_action(ActionChoice::Basic).unwrap();
+        // Step 11: Ellen E6 Extra Turn runs BEFORE Ellen's OnTurnEnd -> E1 -25% -> AV = 0.30*base!
+        let (ex2, _) = sim_extra.step_to_next_event().unwrap();
+        assert_eq!(ex2, ID_ELLEN);
+        assert_eq!(sim_extra.ellen.a4_pull_count_this_cycle, 2);
+        sim_extra.execute_player_action(ActionChoice::Basic).unwrap();
+        let ex_base = sim_extra.queue.get(ID_ELLEN).unwrap().base_av();
+        let ex_av = sim_extra.queue.get(ID_ELLEN).unwrap().current_av;
+        assert!(
+            (ex_av - ex_base * 0.30).abs() < 1e-4,
+            "After Step 8->9->10->11, Ellen AV must be 0.30*base ({:.3}), NOT 0.20*base! got {:.3}",
+            ex_base * 0.30,
+            ex_av
+        );
+        // Now all Extra Turns drained -> finish_pending_turn_end resets A4 to 0/2!
+        sim_extra.finish_pending_turn_end();
+        assert_eq!(sim_extra.ellen.a4_pull_count_this_cycle, 0);
+    }
+
+    #[test]
+    fn test_optimized_e6_freesr_legality_and_performance() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let base_fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let mut base_cfg = SimConfig::default();
+        base_cfg.rank_overrides.insert(ID_ELLEN.to_string(), 6);
+        let mut base_sim = load_default_sim(base_cfg);
+        base_sim.run_auto();
+
+        for (fname, min_ratio, min_auto_dmg) in [
+            ("optimized-e6-freesr-data.json", 1.60, 240_000_000.0),
+            ("optimized-e6-noqpq-freesr-data.json", 1.40, 200_000_000.0),
+        ] {
+            let opt_path = root.join("freesr-data").join(fname);
+            assert!(opt_path.exists(), "Expected {} to exist under freesr-data/", fname);
+            let fsr_opt = load_freesr(&opt_path).unwrap();
+            assert_eq!(
+                fsr_opt.battle_config, base_fsr.battle_config,
+                "{} must carry identical battle_config as freesr-data.json",
+                fname
+            );
+            let mut sim = BattleSim::new(gd.clone(), &fsr_opt, SimConfig::default()).unwrap();
+
+            // 1. Ellen E6 & strict lightcone legality constraints
+            assert_eq!(sim.build(ID_ELLEN).rank, 6);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_id, crate::optimizer::ELLEN_LOCKED_LC);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_rank, 1);
+            assert!(crate::optimizer::ASTRA_LEGAL_LCS.contains(&sim.build(ID_ASTRA).lightcone_id.as_str()));
+            assert!(crate::optimizer::ROBINS_LEGAL_LCS.contains(&sim.build(ID_ROBINS).lightcone_id.as_str()));
+            assert!(crate::optimizer::HUOHUO_LEGAL_LCS.contains(&sim.build(ID_HUOHUO).lightcone_id.as_str()));
+            if fname.contains("noqpq") {
+                assert_ne!(sim.build(ID_HUOHUO).lightcone_id, "21021", "Non-QPQ config must not equip QPQ");
+            }
+
+            // 2. Strict 5* Lv15 relic legality + per-char effective rolls <= 40 + single effective sub <= 20
+            for aid in [1514u32, 1515, 1512, 1217] {
+                let rels: Vec<_> = fsr_opt
+                    .relics
+                    .iter()
+                    .filter(|r| r.equip_avatar == Some(aid))
+                    .collect();
+                assert_eq!(rels.len(), 6);
+                let planar_set = rels
+                    .iter()
+                    .find(|r| r.relic_id % 10 == 5)
+                    .map(|r| r.relic_set_id)
+                    .unwrap_or(0);
+                let eff_ids = crate::optimizer::effective_sub_ids_for_char(aid, planar_set);
+                let mut eff_map = std::collections::BTreeMap::<u32, u32>::new();
+                let mut total_eff = 0u32;
+                for r in rels {
+                    assert_eq!(r.level, Some(15));
+                    let subs = r.sub_affixes.as_ref().unwrap();
+                    assert_eq!(subs.len(), 4);
+                    let sum_c: u32 = subs.iter().map(|s| s.count).sum();
+                    let sum_st: u32 = subs.iter().map(|s| s.step).sum();
+                    assert_eq!(sum_c, 9);
+                    assert_eq!(sum_st, 9);
+                    for s in subs {
+                        assert!((1..=6).contains(&s.count));
+                        assert_eq!(s.step, s.count);
+                        if eff_ids.contains(&s.sub_affix_id) {
+                            *eff_map.entry(s.sub_affix_id).or_insert(0) += s.count;
+                            total_eff += s.count;
+                        }
+                    }
+                }
+                assert!(total_eff <= 40, "{} Avatar {} total effective rolls {} > 40", fname, aid, total_eff);
+                for (sid, cnt) in eff_map {
+                    assert!(cnt <= 20, "{} Avatar {} sub {} total count {} > 20", fname, aid, sid, cnt);
+                }
+            }
+
+            // 3. Real-HSR default Auto AI simulation must beat E6 freesr baseline cleanly
+            sim.run_auto();
+            assert!(
+                sim.total_damage > base_sim.total_damage * min_ratio && sim.total_damage > min_auto_dmg,
+                "{} should beat E6 baseline ({:.1}) by >{:.0}% and >{:.0}, got {:.1}",
+                fname,
+                base_sim.total_damage,
+                (min_ratio - 1.0) * 100.0,
+                min_auto_dmg,
+                sim.total_damage
+            );
+        }
+    }
+}
