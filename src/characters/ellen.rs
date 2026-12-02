@@ -141,7 +141,8 @@ impl BattleSim {
 
     /// Gain 【咬合力】 with A4 【潜水状态】 (`MAvatar_Ellen_00_PointB2`) overflow action advance
     /// (max 2 triggers per Ellen turn cycle; resets ONLY on Ellen's `OnTurnEnd` `05 28`,
-    /// and advances via global `ReduceActionDelay` so normal-turn overflow buffers `pending_self_advance`).
+    /// and advances via global `ReduceActionDelay`: only buffers during normal turn main Basic/Skill;
+    /// at `OnTurnStart` or pre-action Ult, hits `current_av == 0` directly and is wasted).
     pub fn ellen_gain_charge(&mut self, amount: u32, log: &mut ActionLog, reason: &str) {
         if amount == 0 {
             return;
@@ -160,15 +161,30 @@ impl BattleSim {
             if pulls > 0 {
                 self.ellen.a4_pull_count_this_cycle += pulls;
                 let adv = pull_each * (pulls as f64);
+                let pre_action_wasted = self.active_turn_owner.as_deref() == Some(ID_ELLEN)
+                    && !self.is_extra_turn
+                    && !self.turn_action_done
+                    && !self.in_normal_turn_action;
                 self.apply_reduce_action_delay(ID_ELLEN, ID_ELLEN, adv);
-                log.notes.push(format!(
-                    "艾莲潜水状态({})：咬合力溢出{}点，行动提前{:.0}%({}/{})",
-                    reason,
-                    pulls,
-                    adv * 100.0,
-                    self.ellen.a4_pull_count_this_cycle,
-                    max_pulls
-                ));
+                if pre_action_wasted {
+                    log.notes.push(format!(
+                        "艾莲潜水状态({})：咬合力溢出{}点，触发拉条{:.0}%({}/{})但行动前AV为0无效",
+                        reason,
+                        pulls,
+                        adv * 100.0,
+                        self.ellen.a4_pull_count_this_cycle,
+                        max_pulls
+                    ));
+                } else {
+                    log.notes.push(format!(
+                        "艾莲潜水状态({})：咬合力溢出{}点，行动提前{:.0}%({}/{})",
+                        reason,
+                        pulls,
+                        adv * 100.0,
+                        self.ellen.a4_pull_count_this_cycle,
+                        max_pulls
+                    ));
+                }
             }
         }
     }

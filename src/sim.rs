@@ -109,6 +109,8 @@ pub struct BattleSim {
     pub pending_turn_end_owner: Option<String>,
     pub is_extra_turn: bool,
     pub turn_action_done: bool,
+    #[serde(default)]
+    pub in_normal_turn_action: bool,
     pub pending_extra_turns: Vec<String>,
     pub pending_actor: Option<(String, UnitKind)>,
     pub finished: bool,
@@ -231,6 +233,7 @@ impl BattleSim {
             pending_turn_end_owner: None,
             is_extra_turn: false,
             turn_action_done: false,
+            in_normal_turn_action: false,
             pending_extra_turns: Vec::new(),
             pending_actor: None,
             finished: false,
@@ -300,6 +303,7 @@ impl BattleSim {
             self.pending_turn_end_owner = snap.pending_turn_end_owner;
             self.is_extra_turn = snap.is_extra_turn;
             self.turn_action_done = snap.turn_action_done;
+            self.in_normal_turn_action = false;
             self.pending_extra_turns = snap.pending_extra_turns;
             self.pending_actor = snap.pending_actor;
             self.finished = snap.finished;
@@ -580,9 +584,13 @@ impl BattleSim {
 
     /// Official HSR global `ReduceActionDelay` TaskTemplate (`entry=23171`):
     /// - Respects RobinS 【特邀嘉宾】 whitelist (holder cannot advance other allies).
-    /// - If `target_id` is currently in its own normal turn BEFORE `queue.finish_turn` (`!is_extra_turn && !turn_action_done`),
-    ///   buffers advance via `9d 0e` (`ModifyActionDelayAfterTurn` -> `pending_self_advance`, applied when E/A finishes).
-    /// - Otherwise (after E/A `turn_action_done == true`, Extra Turn, or another unit's turn), immediately reduces `current_av` (`90 0e 0a`).
+    /// - Buffers into `9d 0e` (`ModifyActionDelayAfterTurn` -> `pending_self_advance`, applied at `queue.finish_turn`)
+    ///   ONLY while `target_id` is actively executing its own normal turn's main Basic/Skill (`in_normal_turn_action && !is_extra_turn`,
+    ///   e.g. Ellen E1 25% on `Skill11_Phase02`, LC 20015 蕃息).
+    /// - At `OnTurnStart` (`05 0c`, e.g. Ellen E1 +4 Bite overflow A4) and Pre-Action Ult (`InsertAction`), `in_normal_turn_action`
+    ///   is false, so `ReduceActionDelay` executes direct `90 0e 0a` against `current_av == 0` (0% wasted — verified by real-game
+    ///   Step 14 `73.89 -> 136.28 AV = 73.89 + 0.75 * base_av`!).
+    /// - After E/A (`turn_action_done == true`), during Extra Turns, or during another unit's turn, immediately reduces `current_av` (`90 0e 0a`).
     pub fn apply_reduce_action_delay(&mut self, source_id: &str, target_id: &str, rate: f64) -> bool {
         if rate <= 0.0 {
             return false;
@@ -591,9 +599,9 @@ impl BattleSim {
         if source_is_guest && source_id != target_id {
             return false;
         }
-        let buffer_until_action_end = self.active_turn_owner.as_deref() == Some(target_id)
-            && !self.is_extra_turn
-            && !self.turn_action_done;
+        let buffer_until_action_end = self.in_normal_turn_action
+            && self.active_turn_owner.as_deref() == Some(target_id)
+            && !self.is_extra_turn;
         self.queue
             .apply_advance(target_id, rate, buffer_until_action_end);
         true
@@ -1227,6 +1235,7 @@ impl BattleSim {
             choice
         };
 
+        self.in_normal_turn_action = !self.is_extra_turn;
         match cid.as_str() {
             ID_ELLEN => self.ellen_act(actual_choice),
             ID_ASTRA => self.astra_act(actual_choice),
@@ -1234,14 +1243,15 @@ impl BattleSim {
             ID_HUOHUO => self.huohuo_act(actual_choice),
             _ => {}
         }
+        self.in_normal_turn_action = false;
         self.robins.currently_using_skill = None;
         self.pending_actor = None;
         self.refresh_dynamic_buffs();
 
         // Exact real-HSR split between Action Completion and formal `OnTurnEnd` (`05 28`):
         // 1) Immediately reset the actor's action value (`queue.finish_turn`) and consume any
-        //    `pending_self_advance` (e.g. Ellen E1 25% / A4 TurnStart overflow), so post-action
-        //    Ults at ΔAV=0 (Eagle 4pc / DDD / RobinS Q) and Extra Turn E1 advances act on the reset `current_av`!
+        //    `pending_self_advance` buffered during the normal turn's main action (e.g. Ellen E1 25%),
+        //    so post-action Ults at ΔAV=0 (Eagle 4pc / DDD / RobinS Q) and Extra Turn E1 advances act on the reset `current_av`!
         // 2) Record `pending_turn_end_owner = Some(cid)` for normal turns and defer formal `OnTurnEnd`
         //    (`05 28`) until all post-action Ults AND queued Extra Turns have finished!
         if !self.is_extra_turn {

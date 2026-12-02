@@ -700,7 +700,7 @@ mod tests {
         // -> Astra Zero-Link Extra Turn & Ellen E6 Extra Turn BOTH run BEFORE Ellen's normal OnTurnEnd!
         // Therefore Astra Extra Turn sees A4 STILL 2/2 (0% advance!), Ellen E6 Extra Turn applies E1 -25%
         // (-> 0.30*base, NOT 0.20*base!), and ONLY AFTER both Extra Turns finish does Ellen's OnTurnEnd reset A4 to 0/2!
-        let mut sim_extra = load_default_sim(cfg);
+        let mut sim_extra = load_default_sim(cfg.clone());
         sim_extra.queue.get_mut(ID_ELLEN).unwrap().current_av = 0.0;
         sim_extra.active_turn_owner = Some(ID_ELLEN.to_string());
         sim_extra.pending_turn_end_owner = Some(ID_ELLEN.to_string());
@@ -740,6 +740,42 @@ mod tests {
         // Now all Extra Turns drained -> finish_pending_turn_end resets A4 to 0/2!
         sim_extra.finish_pending_turn_end();
         assert_eq!(sim_extra.ellen.a4_pull_count_this_cycle, 0);
+
+        // Branch E (verified by real-game Step 14 at 73.89 -> 136.28 AV):
+        // At Ellen normal turn start (`05 0c`), E1 +4 Bite overflows 5 -> 6 (A4 triggers 2/2),
+        // but because `in_normal_turn_action == false`, `ReduceActionDelay` hits `current_av == 0`
+        // directly and is wasted (0%)! Then `冰海潜游式` (E1 25% inside `in_normal_turn_action == true`)
+        // buffers 25% into `queue.finish_turn` => next AV = 0.75 * base_av (NOT 0.55 * base_av)!
+        let mut sim_turn_start = load_default_sim(cfg);
+        sim_turn_start.queue.get_mut(ID_ELLEN).unwrap().current_av = 0.0;
+        sim_turn_start.active_turn_owner = Some(ID_ELLEN.to_string());
+        sim_turn_start.is_extra_turn = false;
+        sim_turn_start.turn_action_done = false;
+        sim_turn_start.in_normal_turn_action = false;
+        sim_turn_start.pending_actor = Some((ID_ELLEN.to_string(), crate::av::UnitKind::Avatar));
+        sim_turn_start.ellen.charge_points = 5;
+        sim_turn_start.ellen.a4_pull_count_this_cycle = 0;
+
+        sim_turn_start.ellen_on_turn_start();
+        assert_eq!(sim_turn_start.ellen.charge_points, 6);
+        assert_eq!(
+            sim_turn_start.ellen.a4_pull_count_this_cycle, 2,
+            "OnTurnStart E1 +4 overflow still increments A4 counter to 2/2"
+        );
+        assert!(
+            sim_turn_start.queue.get(ID_ELLEN).unwrap().pending_self_advance.abs() < 1e-9,
+            "OnTurnStart A4 overflow must NOT buffer pending_self_advance (wasted on current_av == 0!)"
+        );
+        sim_turn_start.execute_player_action(ActionChoice::Basic).unwrap();
+        sim_turn_start.finish_pending_turn_end();
+        let ts_base = sim_turn_start.queue.get(ID_ELLEN).unwrap().base_av();
+        let ts_av = sim_turn_start.queue.get(ID_ELLEN).unwrap().current_av;
+        assert!(
+            (ts_av - ts_base * 0.75).abs() < 1e-4,
+            "After TurnStart E1 overflow + 冰海潜游式, Ellen AV must be 0.75*base ({:.3}, matching real-game 73.89->136.28 AV), NOT 0.55*base! got {:.3}",
+            ts_base * 0.75,
+            ts_av
+        );
     }
 
     #[test]
