@@ -6,6 +6,7 @@ pub mod damage;
 pub mod data;
 pub mod enemy;
 pub mod gear;
+pub mod gold;
 pub mod gpu;
 pub mod optimizer;
 pub mod server;
@@ -24,7 +25,7 @@ mod tests {
     fn load_default_sim(cfg: SimConfig) -> BattleSim {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
-        let fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
         BattleSim::new(gd, &fsr, cfg).unwrap()
     }
 
@@ -32,7 +33,7 @@ mod tests {
     fn test_freesr_panel_calculation_and_dynamic_reimport() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
-        let fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
         let sim = BattleSim::new(gd.clone(), &fsr, SimConfig::default()).unwrap();
 
         // Verify valid panel calculation & 6-piece relic parsing from current freesr-data.json
@@ -315,8 +316,8 @@ mod tests {
         //   RobinS in-combat SPD = 205.832 (UI 205), 晴空乐手 in-combat SPD = 370.498 (UI 370, 26.99 AV)!
         let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
         for (fname, expected_rb_int, expected_sv_int) in [
-            ("freesr-data/freesr-data.json", 187u32, 337u32),
-            ("freesr-data/optimized-e6-noqpq-freesr-data.json", 205u32, 370u32),
+            ("freesr-data/8-cost-freesr-data.json", 187u32, 337u32),
+            ("freesr-data/12-cost-optimized-e6-noqpq-freesr-data.json", 205u32, 370u32),
         ] {
             let fsr = load_freesr(Path::new(fname)).unwrap();
             let mut sim = BattleSim::new(gd.clone(), &fsr, SimConfig::default()).unwrap();
@@ -431,8 +432,8 @@ mod tests {
     #[test]
     fn test_optimized_freesr_legality_and_performance() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let base_fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
-        let opt_path = root.join("freesr-data").join("optimized-freesr-data.json");
+        let base_fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
+        let opt_path = root.join("freesr-data").join("8-cost-optimized-freesr-data.json");
         if !opt_path.exists() {
             return;
         }
@@ -810,15 +811,15 @@ mod tests {
     fn test_optimized_e6_freesr_legality_and_performance() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
-        let base_fsr = load_freesr(&root.join("freesr-data").join("freesr-data.json")).unwrap();
+        let base_fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
         let mut base_cfg = SimConfig::default();
         base_cfg.rank_overrides.insert(ID_ELLEN.to_string(), 6);
         let mut base_sim = load_default_sim(base_cfg);
         base_sim.run_auto();
 
         for (fname, min_ratio, min_auto_dmg) in [
-            ("optimized-e6-freesr-data.json", 1.20, 185_000_000.0),
-            ("optimized-e6-noqpq-freesr-data.json", 1.30, 200_000_000.0),
+            ("12-cost-optimized-e6-freesr-data.json", 1.20, 185_000_000.0),
+            ("12-cost-optimized-e6-noqpq-freesr-data.json", 1.30, 200_000_000.0),
         ] {
             let opt_path = root.join("freesr-data").join(fname);
             assert!(opt_path.exists(), "Expected {} to exist under freesr-data/", fname);
@@ -895,6 +896,94 @@ mod tests {
     }
 
     #[test]
+    fn test_optimized_e6_23067_freesr_legality_and_performance() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let base_fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
+        let mut base_cfg = SimConfig::default();
+        base_cfg.rank_overrides.insert(ID_ELLEN.to_string(), 6);
+        let mut base_sim = load_default_sim(base_cfg);
+        base_sim.run_auto();
+
+        for (fname, require_no_qpq, min_auto_dmg) in [
+            ("13-cost-optimized-e6-23067-noqpq-freesr-data.json", true, 295_000_000.0),
+            ("13-cost-optimized-e6-23067-freesr-data.json", false, 255_000_000.0),
+        ] {
+            let opt_path = root.join("freesr-data").join(fname);
+            assert!(opt_path.exists(), "Expected {} to exist under freesr-data/", fname);
+            let fsr_opt = load_freesr(&opt_path).unwrap();
+            assert_eq!(
+                fsr_opt.battle_config, base_fsr.battle_config,
+                "{} must carry identical battle_config as freesr-data.json",
+                fname
+            );
+            let mut sim = BattleSim::new(gd.clone(), &fsr_opt, SimConfig::default()).unwrap();
+
+            // 1. Ellen E6, Astra locked to 23067 S1 (闪亮如她), others under standard LC constraints
+            assert_eq!(sim.build(ID_ELLEN).rank, 6);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_id, crate::optimizer::ELLEN_LOCKED_LC);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_rank, 1);
+            assert_eq!(sim.build(ID_ASTRA).lightcone_id, crate::optimizer::ASTRA_SIG_LC);
+            assert_eq!(sim.build(ID_ASTRA).lightcone_rank, 1);
+            assert!(crate::optimizer::ROBINS_LEGAL_LCS.contains(&sim.build(ID_ROBINS).lightcone_id.as_str()));
+            assert!(crate::optimizer::HUOHUO_LEGAL_LCS.contains(&sim.build(ID_HUOHUO).lightcone_id.as_str()));
+            if require_no_qpq {
+                assert_ne!(sim.build(ID_HUOHUO).lightcone_id, "21021", "No-QPQ preset must not equip QPQ");
+            }
+
+            // 2. Strict 5* Lv15 relic legality + per-char effective rolls <= 40 + single effective sub <= 20
+            for aid in [1514u32, 1515, 1512, 1217] {
+                let rels: Vec<_> = fsr_opt
+                    .relics
+                    .iter()
+                    .filter(|r| r.equip_avatar == Some(aid))
+                    .collect();
+                assert_eq!(rels.len(), 6);
+                let planar_set = rels
+                    .iter()
+                    .find(|r| r.relic_id % 10 == 5)
+                    .map(|r| r.relic_set_id)
+                    .unwrap_or(0);
+                let eff_ids = crate::optimizer::effective_sub_ids_for_char(aid, planar_set);
+                let mut eff_map = std::collections::BTreeMap::<u32, u32>::new();
+                let mut total_eff = 0u32;
+                for r in rels {
+                    assert_eq!(r.level, Some(15));
+                    let subs = r.sub_affixes.as_ref().unwrap();
+                    assert_eq!(subs.len(), 4);
+                    let sum_c: u32 = subs.iter().map(|s| s.count).sum();
+                    let sum_st: u32 = subs.iter().map(|s| s.step).sum();
+                    assert_eq!(sum_c, 9);
+                    assert_eq!(sum_st, 9);
+                    for s in subs {
+                        assert!((1..=6).contains(&s.count));
+                        assert_eq!(s.step, s.count);
+                        if eff_ids.contains(&s.sub_affix_id) {
+                            *eff_map.entry(s.sub_affix_id).or_insert(0) += s.count;
+                            total_eff += s.count;
+                        }
+                    }
+                }
+                assert!(total_eff <= 40, "{} Avatar {} total effective rolls {} > 40", fname, aid, total_eff);
+                for (sid, cnt) in eff_map {
+                    assert!(cnt <= 20, "{} Avatar {} sub {} total count {} > 20", fname, aid, sid, cnt);
+                }
+            }
+
+            // 3. Auto AI simulation must significantly beat E6 baseline
+            sim.run_auto();
+            assert!(
+                sim.total_damage > base_sim.total_damage * 1.60 && sim.total_damage > min_auto_dmg,
+                "{} should beat E6 baseline ({:.1}) by >60% and >{:.0}, got {:.1}",
+                fname,
+                base_sim.total_damage,
+                min_auto_dmg,
+                sim.total_damage
+            );
+        }
+    }
+
+    #[test]
     fn test_gpu_opencl_parity_and_beam_search() {
         use crate::av::UnitKind;
         use std::sync::Arc;
@@ -918,10 +1007,14 @@ mod tests {
 
         let gd = Arc::new(load_game_data(Path::new("data/game_data.json")).unwrap());
         let configs = [
-            "freesr-data/freesr-data.json",
-            "freesr-data/optimized-freesr-data.json",
-            "freesr-data/optimized-e6-freesr-data.json",
-            "freesr-data/optimized-e6-noqpq-freesr-data.json",
+            "freesr-data/8-cost-freesr-data.json",
+            "freesr-data/8-cost-optimized-freesr-data.json",
+            "freesr-data/12-cost-optimized-e6-freesr-data.json",
+            "freesr-data/12-cost-optimized-e6-noqpq-freesr-data.json",
+            "freesr-data/13-cost-optimized-e6-23067-freesr-data.json",
+            "freesr-data/13-cost-optimized-e6-23067-noqpq-freesr-data.json",
+            "freesr-data/14-cost-optimized-e6-23067-23063-freesr-data.json",
+            "freesr-data/14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json",
         ];
 
         let apply_ops_cpu = |base: &BattleSim, ops: &[crate::optimizer::CombatOp]| -> BattleSim {
@@ -1119,8 +1212,8 @@ mod tests {
             }
         }
 
-        // Also test GPU Beam Search + 4096-thread GPU Rollout Refine directly on optimized-e6-noqpq-freesr-data.json
-        let fsr_noqpq = load_freesr(Path::new("freesr-data/optimized-e6-noqpq-freesr-data.json")).unwrap();
+        // Also test GPU Beam Search + 4096-thread GPU Rollout Refine directly on 12-cost-optimized-e6-noqpq-freesr-data.json
+        let fsr_noqpq = load_freesr(Path::new("freesr-data/12-cost-optimized-e6-noqpq-freesr-data.json")).unwrap();
         let cfg = SimConfig::default();
         let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd), &fsr_noqpq, cfg.clone()).unwrap();
         auto_sim.run_auto();
@@ -1154,7 +1247,7 @@ mod tests {
         //   -> Ellen E6 Extra A -> Ellen A -> 50.00 AV Sharkboo -> Astra Q (blocked by 特邀嘉宾 on allies/Servant!)
         // Real game: 晴空乐手 1st turn lands at EXACTLY 67.35 AV (NOT 60.87 AV)!
         let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
-        let fsr = load_freesr(Path::new("freesr-data/optimized-e6-noqpq-freesr-data.json")).unwrap();
+        let fsr = load_freesr(Path::new("freesr-data/12-cost-optimized-e6-noqpq-freesr-data.json")).unwrap();
         let mut sim = BattleSim::new(gd, &fsr, SimConfig::default()).unwrap();
 
         // Step 1: 32.07 Huohuo E
@@ -1225,5 +1318,313 @@ mod tests {
             "Real-game parity: 晴空乐手 1st turn must land at 67.35 AV, got {:.4} AV",
             sim.total_av
         );
+    }
+
+    #[test]
+    fn test_gold_calculator_rules_and_astra_gilgamesh_parity() {
+        use crate::gold::{
+            apply_cost_prefix_to_path, calculate_gold, calculate_gold_with_classifiers,
+            format_gold_title, parse_cost_prefix, CharGoldCategory, GoldCalculationInput,
+            LcGoldCategory,
+        };
+
+        let member = |cid: u32, eidolon: u32, lc: Option<u32>, s: u32| GoldCalculationInput {
+            cid,
+            eidolon,
+            lightcone_id: lc,
+            superimposition: s,
+        };
+
+        // 1. Gilgamesh (1509) & Astra Yao (1515): free base copy (gold = eidolon, hidden = eidolon), sig LC = S gold
+        for e in 0..=6 {
+            let g_gil = calculate_gold(&[member(1509, e, None, 0)]);
+            let g_astra = calculate_gold(&[member(1515, e, None, 0)]);
+            assert_eq!(g_gil.gold_count, e);
+            assert_eq!(g_gil.hidden_gold, e);
+            assert_eq!(g_gil.permanent_gold, 0);
+            assert_eq!(g_gil.hidden_gold_delta, 0);
+            assert_eq!(g_astra, g_gil, "Astra (1515) E{} must match Gilgamesh (1509)", e);
+        }
+        for s in 1..=5 {
+            let g_gil_lc = calculate_gold(&[member(1509, 0, Some(23062), s)]);
+            let g_astra_lc = calculate_gold(&[member(1515, 0, Some(23067), s)]);
+            assert_eq!(g_gil_lc.gold_count, s);
+            assert_eq!(g_gil_lc.hidden_gold, s);
+            assert_eq!(g_astra_lc, g_gil_lc);
+        }
+
+        // 2. aha-website gold-rules.md official verification table
+        // 11景11日00鸟10藿 (鸟=知更鸟·晴歌 1512): raw 9, hidden 5
+        let r1 = calculate_gold(&[
+            member(1204, 1, Some(23010), 1),
+            member(1313, 1, Some(23034), 1),
+            member(1512, 0, None, 0),
+            member(1217, 1, None, 0),
+        ]);
+        assert_eq!((r1.gold_count, r1.hidden_gold, r1.hidden_gold_delta), (9, 5, 4));
+        assert_eq!(r1.display, "5(9)金");
+
+        // 11景00花00鸟10藿: raw 7, hidden 3
+        let r2 = calculate_gold(&[
+            member(1204, 1, Some(23010), 1),
+            member(1306, 0, None, 0),
+            member(1512, 0, None, 0),
+            member(1217, 1, None, 0),
+        ]);
+        assert_eq!((r2.gold_count, r2.hidden_gold, r2.hidden_gold_delta), (7, 3, 4));
+
+        // 1魂景元 + 1魂丹恒·饮月: raw 4, hidden 2 (2 shared gift deductions)
+        let r3 = calculate_gold(&[member(1204, 1, None, 0), member(1213, 1, None, 0)]);
+        assert_eq!((r3.gold_count, r3.hidden_gold), (4, 2));
+
+        // 单个1魂黄泉同时触发两次赠送: raw 2, hidden 0
+        let r4 = calculate_gold(&[member(1308, 1, None, 0)]);
+        assert_eq!((r4.gold_count, r4.hidden_gold), (2, 0));
+
+        // 0魂景元的赠送减免不扣专武: raw 2, hidden 1
+        let r5 = calculate_gold(&[member(1204, 0, Some(23010), 1)]);
+        assert_eq!((r5.gold_count, r5.hidden_gold), (2, 1));
+
+        // 1魂 Archer + 叠影3「于夜色中」(23001 商店光锥): raw 5, hidden 0
+        let r6 = calculate_gold(&[member(1015, 1, Some(23001), 3)]);
+        assert_eq!((r6.gold_count, r6.hidden_gold, r6.hidden_gold_delta), (5, 0, 5));
+
+        // 2魂砂金 + 0魂丹恒·腾荒: raw 3, hidden 2
+        let r7 = calculate_gold(&[member(1304, 2, None, 0), member(1414, 0, None, 0)]);
+        assert_eq!((r7.gold_count, r7.hidden_gold), (3, 2));
+
+        // Permanent, golden, herta_shop, free LC, shop LC, gift LC synthetic test (from gold-calculator.spec.ts)
+        let r8 = calculate_gold_with_classifiers(
+            &[
+                member(10, 0, Some(20), 5),
+                member(11, 2, Some(21), 2),
+                member(12, 2, Some(22), 3),
+                member(10, 0, Some(23), 1),
+            ],
+            |cid| match cid {
+                10 | 11 => Some(CharGoldCategory::Gift),
+                12 => Some(CharGoldCategory::CollabGift),
+                _ => None,
+            },
+            |lc| match lc {
+                20 => Some(LcGoldCategory::Free),
+                21 => Some(LcGoldCategory::Shop),
+                22 => Some(LcGoldCategory::Gift),
+                23 => Some(LcGoldCategory::Limited),
+                _ => None,
+            },
+        );
+        assert_eq!(
+            (r8.gold_count, r8.hidden_gold, r8.permanent_gold, r8.hidden_gold_delta),
+            (14, 9, 5, 5)
+        );
+
+        // Cost prefix helpers
+        assert_eq!(format_gold_title(10, 8), "8(10)金");
+        assert_eq!(format_gold_title(8, 8), "8金");
+        assert_eq!(parse_cost_prefix("13-cost-optimized-e6-23067-noqpq-freesr-data.json"), Some(13));
+        assert_eq!(parse_cost_prefix("freesr-data.json"), None);
+        assert_eq!(
+            apply_cost_prefix_to_path(Path::new("freesr-data/optimized-e6.json"), 12),
+            Path::new("freesr-data/12-cost-optimized-e6.json")
+        );
+        assert_eq!(
+            apply_cost_prefix_to_path(Path::new("freesr-data/99-cost-optimized-e6.json"), 13),
+            Path::new("freesr-data/13-cost-optimized-e6.json")
+        );
+    }
+
+    #[test]
+    fn test_all_freesr_data_cost_prefixes_match_calculated_gold() {
+        use crate::gold::{calculate_gold_from_freesr, parse_cost_prefix};
+        use std::collections::BTreeMap;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let fsr_dir = root.join("freesr-data");
+        let team_cids = [1514u32, 1515, 1512, 1217];
+
+        let mut checked = 0usize;
+        for entry in std::fs::read_dir(&fsr_dir).expect("read freesr-data dir") {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let fname = path.file_name().unwrap().to_str().unwrap();
+            let prefix_cost = parse_cost_prefix(fname).unwrap_or_else(|| {
+                panic!("freesr-data file `{}` must start with `<N>-cost-` prefix", fname)
+            });
+
+            let fsr = load_freesr(&path).unwrap();
+            let gold_fsr = calculate_gold_from_freesr(&fsr, &team_cids, &BTreeMap::new());
+            let sim = BattleSim::new(gd.clone(), &fsr, SimConfig::default()).unwrap();
+            let gold_sim = sim.build_report().gold;
+
+            assert_eq!(gold_fsr, gold_sim, "Gold mismatch between freesr and sim on {}", fname);
+            assert_eq!(
+                prefix_cost, gold_fsr.hidden_gold,
+                "Filename prefix `{}-cost` does not match calculated hidden_gold `{}` ({}) for {}",
+                prefix_cost, gold_fsr.hidden_gold, gold_fsr.display, fname
+            );
+            checked += 1;
+        }
+        assert!(checked >= 8, "Expected at least 8 freesr-data presets, checked {}", checked);
+    }
+
+    #[test]
+    fn test_lc_23063_mechanics_and_aura_persistence() {
+        let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
+        let fsr_14 = load_freesr(Path::new("freesr-data/14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json")).unwrap();
+        let mut fsr_no23063 = fsr_14.clone();
+        for lc in &mut fsr_no23063.lightcones {
+            if lc.equip_avatar == Some(1512) {
+                lc.item_id = 21054; // 愿旅程永远坦然 (no SPD aura)
+                lc.rank = Some(5);
+            }
+        }
+
+        let sim_no = BattleSim::new(gd.clone(), &fsr_no23063, SimConfig::default()).unwrap();
+        let mut sim_14 = BattleSim::new(gd, &fsr_14, SimConfig::default()).unwrap();
+
+        // 1. LC 23063 S1 equipped on RobinS -> battle-start 新声 buff active (2 turns) & team +20% white-base SPD
+        assert_eq!(sim_14.build(ID_ROBINS).lightcone_id, "23063");
+        assert_eq!(sim_14.build(ID_ROBINS).lightcone_rank, 1);
+        assert!(sim_14.buffs.has_key("lc_23063_new_voice", ID_ROBINS));
+        assert!(sim_14.buffs.has_key("lc_23063_new_voice_team", ID_ELLEN));
+        assert!(sim_14.buffs.has_key("lc_23063_new_voice_team", ID_ROBINS));
+
+        // 2. Ellen gets exact +20% white-base SPD from 新声 vs identical relics without 23063
+        let ellen_base_spd = sim_14.build(ID_ELLEN).base_stats.spd_base;
+        let ellen_spd_no = sim_no.final_stats(ID_ELLEN).spd;
+        let ellen_spd_14 = sim_14.final_stats(ID_ELLEN).spd;
+        assert!(
+            ((ellen_spd_14 - ellen_spd_no) - ellen_base_spd * 0.20).abs() < 1e-4,
+            "LC 23063 S1 新声 should grant exact +20% base SPD ({:.2}) to Ellen, got {:.4}",
+            ellen_base_spd * 0.20,
+            ellen_spd_14 - ellen_spd_no
+        );
+
+        // 3. Wave-start +30% advance stacks with RobinS technique +20% -> RobinS starts at 50% gauge
+        let rb_spd = sim_14.final_stats(ID_ROBINS).spd;
+        let rb_av = sim_14.queue.get(ID_ROBINS).unwrap().current_av;
+        let expected_av = 5000.0 / rb_spd;
+        assert!(
+            (rb_av - expected_av).abs() < 0.05,
+            "RobinS with 23063 S1 + technique should start at 50% gauge ({:.3} AV), got {:.3} AV",
+            expected_av,
+            rb_av
+        );
+
+        // 4. Advance to RobinS E -> Huohuo E -> Huohuo Q -> RobinS Q (verify +1 SP from 23063!)
+        assert_eq!(sim_14.advance_to_next_player_turn().as_deref(), Some(ID_ROBINS));
+        sim_14.execute_player_action(ActionChoice::Skill).unwrap();
+        assert!(sim_14.buffs.has_key("lc_23063_new_voice", ID_ROBINS));
+        assert_eq!(sim_14.advance_to_next_player_turn().as_deref(), Some(ID_HUOHUO));
+        sim_14.execute_player_action(ActionChoice::Skill).unwrap();
+        sim_14.execute_ultimate(ID_HUOHUO, None).unwrap();
+        let sp_before_rb_ult = sim_14.sp;
+        sim_14.execute_ultimate(ID_ROBINS, Some(ID_ELLEN)).unwrap();
+        assert_eq!(
+            sim_14.sp,
+            (sp_before_rb_ult + 1).min(5),
+            "LC 23063 should recover +1 SP after RobinS Ultimate"
+        );
+        // 5. Ellen enhanced basic triggers Fever -> 新声 persists and grants +20% white-base SPD to 晴空乐手!
+        assert_eq!(sim_14.advance_to_next_player_turn().as_deref(), Some(ID_ELLEN));
+        sim_14.execute_player_action(ActionChoice::Basic).unwrap();
+        assert!(sim_14.robins.in_fever, "Ellen attack should enter Fever");
+        assert!(sim_14.buffs.has_key("lc_23063_new_voice", ID_ROBINS));
+        assert!(sim_14.servant_stats().spd > 350.0, "Servant should receive +20% 新声 SPD in Fever (got {:.2})", sim_14.servant_stats().spd);
+    }
+
+    #[test]
+    fn test_optimized_e6_23067_23063_freesr_legality_and_performance() {
+        let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
+        let base_fsr = load_freesr(Path::new("freesr-data/8-cost-freesr-data.json")).unwrap();
+        let mut base_cfg = SimConfig::default();
+        base_cfg.rank_overrides.insert(ID_ELLEN.to_string(), 6);
+        let mut base_sim = BattleSim::new(gd.clone(), &base_fsr, base_cfg).unwrap();
+        base_sim.run_auto();
+
+        let cases = [
+            ("freesr-data/14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json", true, 300_000_000.0),
+            ("freesr-data/14-cost-optimized-e6-23067-23063-freesr-data.json", false, 280_000_000.0),
+        ];
+
+        for (fname, require_no_qpq, min_auto_dmg) in cases {
+            let fsr_opt = load_freesr(Path::new(fname)).unwrap();
+            assert_eq!(
+                fsr_opt.battle_config, base_fsr.battle_config,
+                "{} must carry identical battle_config as 8-cost-freesr-data.json",
+                fname
+            );
+            let mut sim = BattleSim::new(gd.clone(), &fsr_opt, SimConfig::default()).unwrap();
+
+            assert_eq!(sim.build(ID_ELLEN).rank, 6);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_id, crate::optimizer::ELLEN_LOCKED_LC);
+            assert_eq!(sim.build(ID_ELLEN).lightcone_rank, 1);
+            assert_eq!(sim.build(ID_ASTRA).lightcone_id, crate::optimizer::ASTRA_SIG_LC);
+            assert_eq!(sim.build(ID_ASTRA).lightcone_rank, 1);
+            assert_eq!(sim.build(ID_ROBINS).lightcone_id, crate::optimizer::ROBINS_SIG_LC);
+            assert_eq!(sim.build(ID_ROBINS).lightcone_rank, 1);
+            assert!(crate::optimizer::HUOHUO_LEGAL_LCS.contains(&sim.build(ID_HUOHUO).lightcone_id.as_str()));
+            if require_no_qpq {
+                assert_ne!(sim.build(ID_HUOHUO).lightcone_id, "21021");
+            } else {
+                assert_eq!(sim.build(ID_HUOHUO).lightcone_id, "21021");
+            }
+
+            for aid in [1514u32, 1515, 1512, 1217] {
+                let rels: Vec<_> = fsr_opt
+                    .relics
+                    .iter()
+                    .filter(|r| r.equip_avatar == Some(aid))
+                    .collect();
+                assert_eq!(rels.len(), 6);
+                let planar_set = rels
+                    .iter()
+                    .find(|r| r.relic_id % 10 == 5)
+                    .map(|r| r.relic_set_id)
+                    .unwrap_or(0);
+                let eff_ids = crate::optimizer::effective_sub_ids_for_char(aid, planar_set);
+                let mut eff_map = std::collections::BTreeMap::<u32, u32>::new();
+                let mut total_eff = 0u32;
+                for r in rels {
+                    assert_eq!(r.level, Some(15));
+                    let subs = r.sub_affixes.as_ref().unwrap();
+                    assert_eq!(subs.len(), 4);
+                    let sum_c: u32 = subs.iter().map(|s| s.count).sum();
+                    let sum_st: u32 = subs.iter().map(|s| s.step).sum();
+                    assert_eq!(sum_c, 9);
+                    assert_eq!(sum_st, 9);
+                    for s in subs {
+                        assert!((1..=6).contains(&s.count));
+                        assert_eq!(s.step, s.count);
+                        if eff_ids.contains(&s.sub_affix_id) {
+                            *eff_map.entry(s.sub_affix_id).or_insert(0) += s.count;
+                            total_eff += s.count;
+                        }
+                    }
+                }
+                assert!(total_eff <= 40, "{} Avatar {} total effective rolls {} > 40", fname, aid, total_eff);
+                for (sid, cnt) in eff_map {
+                    assert!(cnt <= 20, "{} Avatar {} sub {} total count {} > 20", fname, aid, sid, cnt);
+                }
+            }
+
+            sim.run_auto();
+            let rep = sim.build_report();
+            assert_eq!(rep.gold.hidden_gold, 14);
+            assert_eq!(rep.gold.gold_count, 16);
+            assert!(
+                sim.total_damage > base_sim.total_damage * 1.75 && sim.total_damage > min_auto_dmg,
+                "{} should beat E6 baseline ({:.1}) by >75% and >{:.0}, got {:.1}",
+                fname,
+                base_sim.total_damage,
+                min_auto_dmg,
+                sim.total_damage
+            );
+        }
     }
 }

@@ -19,6 +19,8 @@ pub const ASTRA_LEGAL_LCS: &[&str] = &[
     "20005", // 齐颂
     "20019", // 调和
 ];
+// Astra signature 5* LC (闪亮如她), enabled explicitly via `--astra-lc 23067:<rank>`
+pub const ASTRA_SIG_LC: &str = "23067";
 // RobinS: 24005 (记忆永不落幕 S5) + 4* & 3* Memory LCs (Lv80 S5)
 pub const ROBINS_LEGAL_LCS: &[&str] = &[
     "24005", // 记忆永不落幕
@@ -29,6 +31,8 @@ pub const ROBINS_LEGAL_LCS: &[&str] = &[
     "20021", // 焚影
     "20022", // 溯忆
 ];
+// RobinS signature 5* LC (你将起身歌唱), enabled explicitly via `--robins-lc 23063:<rank>`
+pub const ROBINS_SIG_LC: &str = "23063";
 // Huohuo: 4* & 3* Priest LCs (Lv80 S5)
 pub const HUOHUO_LEGAL_LCS: &[&str] = &[
     "21055", // 直到明天的明天
@@ -94,6 +98,12 @@ pub struct OptimizerOptions {
     pub allow_quantum_ellen: bool,
     /// Include Quid Pro Quo (21021 等价交换) in Huohuo's lightcone candidate pool.
     pub allow_qpq: bool,
+    /// Optional locked lightcone `(lc_id, superimposition_rank)` for Astra (e.g. `Some(("23067".into(), 1))`).
+    pub astra_locked_lc: Option<(String, u32)>,
+    /// Optional locked lightcone `(lc_id, superimposition_rank)` for RobinS (e.g. `Some(("23063".into(), 1))`).
+    pub robins_locked_lc: Option<(String, u32)>,
+    /// Optional locked lightcone `(lc_id, superimposition_rank)` for Huohuo (e.g. `Some(("21021".into(), 5))`).
+    pub huohuo_locked_lc: Option<(String, u32)>,
     /// Accelerate combat Beam Search & Rollout Refinement on local OpenCL GPU (e.g. RTX 4060).
     pub use_gpu: bool,
     /// Number of parallel GPU rollouts for final rotation refinement when `use_gpu` is true.
@@ -105,6 +115,9 @@ impl Default for OptimizerOptions {
         Self {
             allow_quantum_ellen: true,
             allow_qpq: true,
+            astra_locked_lc: None,
+            robins_locked_lc: None,
+            huohuo_locked_lc: None,
             use_gpu: false,
             gpu_rollouts: 8192,
         }
@@ -526,8 +539,13 @@ fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u3
                     let atk_r = (rem - cd_r).min(MAX_SINGLE_EFF_SUB);
                     (cd_r, atk_r)
                 }
-                _ => {
+                3 => {
                     let atk_r = rem.min(16);
+                    let cd_r = (rem - atk_r).min(MAX_SINGLE_EFF_SUB);
+                    (cd_r, atk_r)
+                }
+                _ => {
+                    let atk_r = rem.min(MAX_SINGLE_EFF_SUB);
                     let cd_r = (rem - atk_r).min(MAX_SINGLE_EFF_SUB);
                     (cd_r, atk_r)
                 }
@@ -583,11 +601,29 @@ fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u3
                     let c = r2.min(15);
                     (a, 0, c, (r2 - c).min(MAX_SINGLE_EFF_SUB))
                 }
-                _ => {
+                2 => {
                     let c = rem.min(15);
                     let r2 = rem - c;
                     let a = r2.min(max_atk_r);
                     (a, 0, c, (r2 - a).min(MAX_SINGLE_EFF_SUB))
+                }
+                3 => {
+                    // Pure max ATK% + ATK_FLAT for maximum Skill02 ATK transfer to Ellen
+                    let a = rem.min(max_atk_r);
+                    let r2 = rem - a;
+                    let af = r2.min(MAX_SINGLE_EFF_SUB);
+                    let r3 = r2 - af;
+                    let c = r3.min(15);
+                    (a, af, c, (r3 - c).min(MAX_SINGLE_EFF_SUB))
+                }
+                _ => {
+                    // Threshold ATK% (14 rolls clears 4000 OOC ATK on SPD boots + 23067 S1) then max CR then extra ATK%
+                    let a1 = rem.min(14).min(max_atk_r);
+                    let r2 = rem - a1;
+                    let c = r2.min(15);
+                    let r3 = r2 - c;
+                    let a2 = r3.min(max_atk_r.saturating_sub(a1));
+                    (a1 + a2, 0, c, (r3 - a2).min(MAX_SINGLE_EFF_SUB))
                 }
             };
             (
@@ -626,16 +662,28 @@ fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u3
                 base_cr += 0.324;
             }
             let cr_needed = ((1.00 - base_cr).max(0.0) / 0.02916).round() as u32;
+            let hp_elig_pieces = [
+                Some(SUB_HP_PCT) != forbidden_sub_for(1, 1),
+                Some(SUB_HP_PCT) != forbidden_sub_for(2, 1),
+                Some(SUB_HP_PCT) != forbidden_sub_for(3, lo.body_main),
+                Some(SUB_HP_PCT) != forbidden_sub_for(4, lo.boots_main),
+                Some(SUB_HP_PCT) != forbidden_sub_for(5, lo.orb_main),
+                Some(SUB_HP_PCT) != forbidden_sub_for(6, lo.rope_main),
+            ]
+            .into_iter()
+            .filter(|&ok| ok)
+            .count() as u32;
+            let max_hp_r = (hp_elig_pieces * 6).min(MAX_SINGLE_EFF_SUB);
             let (hp_r, hpf_r, cr_r, cd_r) = match lo.stat_bias {
                 0 => {
-                    // Max HP% (up to 20) + HP_FLAT for maximum fixed-crit Talent DMG & 44% HP->ATK transfer!
-                    let h = rem.min(MAX_SINGLE_EFF_SUB);
+                    // Max HP% (up to physical piece cap <= 20) + HP_FLAT for maximum fixed-crit Talent DMG & 44% HP->ATK transfer!
+                    let h = rem.min(max_hp_r);
                     let r2 = rem - h;
                     let hf = r2.min(MAX_SINGLE_EFF_SUB);
                     (h, hf, 0, 0)
                 }
                 1 => {
-                    let h = rem.min(MAX_SINGLE_EFF_SUB);
+                    let h = rem.min(max_hp_r);
                     let r2 = rem - h;
                     let c = r2.min(cr_needed).min(MAX_SINGLE_EFF_SUB);
                     (h, 0, c, (r2 - c).min(MAX_SINGLE_EFF_SUB))
@@ -643,7 +691,7 @@ fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u3
                 _ => {
                     let c = rem.min(cr_needed).min(MAX_SINGLE_EFF_SUB);
                     let r2 = rem - c;
-                    let h = r2.min(MAX_SINGLE_EFF_SUB);
+                    let h = r2.min(max_hp_r);
                     (h, 0, c, (r2 - h).min(MAX_SINGLE_EFF_SUB))
                 }
             };
@@ -702,7 +750,7 @@ fn strip_freesr_to_team(base_freesr: &FreesrRoot) -> FreesrRoot {
 /// Strip `GameData` to ONLY the 4 characters, candidate lightcones, and candidate relic sets (10x faster cloning).
 fn trim_game_data(gd: &GameData) -> GameData {
     let mut lcs = std::collections::BTreeMap::new();
-    let mut keep_lcs: Vec<&str> = vec![ELLEN_LOCKED_LC, "23067"];
+    let mut keep_lcs: Vec<&str> = vec![ELLEN_LOCKED_LC, ASTRA_SIG_LC, ROBINS_SIG_LC];
     keep_lcs.extend_from_slice(ASTRA_LEGAL_LCS);
     keep_lcs.extend_from_slice(ROBINS_LEGAL_LCS);
     keep_lcs.extend_from_slice(HUOHUO_LEGAL_LCS);
@@ -739,8 +787,14 @@ pub fn apply_loadout_to_freesr(
     // Enforce strict LC legality
     assert_eq!(team.ellen.lightcone_id, ELLEN_LOCKED_LC);
     assert_eq!(team.ellen.lightcone_rank, 1);
-    assert!(ASTRA_LEGAL_LCS.contains(&team.astra.lightcone_id.as_str()));
-    assert!(ROBINS_LEGAL_LCS.contains(&team.robins.lightcone_id.as_str()));
+    assert!(
+        ASTRA_LEGAL_LCS.contains(&team.astra.lightcone_id.as_str())
+            || (team.astra.lightcone_id == ASTRA_SIG_LC && (1..=5).contains(&team.astra.lightcone_rank))
+    );
+    assert!(
+        ROBINS_LEGAL_LCS.contains(&team.robins.lightcone_id.as_str())
+            || (team.robins.lightcone_id == ROBINS_SIG_LC && (1..=5).contains(&team.robins.lightcone_rank))
+    );
     assert!(HUOHUO_LEGAL_LCS.contains(&team.huohuo.lightcone_id.as_str()));
 
     let mut fsr = base_freesr.clone();
@@ -961,11 +1015,10 @@ fn expand_ult_branches(node: &BeamNode, depth: usize, out: &mut Vec<BeamNode>) {
             {
                 ult_candidates.push((ID_ROBINS.to_string(), Some(ID_ELLEN.to_string())));
             }
-            // Also allow pulling Astra if Astra doesn't wear DDD (so 【特邀嘉宾】 won't block DDD!)
-            if sim.build(ID_ASTRA).lightcone_id != "21018"
-                && (sim.active_turn_owner.as_deref() != Some(ID_ASTRA)
-                    || sim.turn_action_done
-                    || rem_av <= 15.0)
+            // Also allow pulling Astra (aligned with GPU Beam Search; Beam decides if worth 【特邀嘉宾】 tradeoff!)
+            if sim.active_turn_owner.as_deref() != Some(ID_ASTRA)
+                || sim.turn_action_done
+                || rem_av <= 15.0
             {
                 ult_candidates.push((ID_ROBINS.to_string(), Some(ID_ASTRA.to_string())));
             }
@@ -1668,7 +1721,148 @@ fn seed_archetypes(opts: &OptimizerOptions) -> Vec<(&'static str, TeamLoadout)> 
         }
     }
 
-    if !opts.allow_qpq {
+    if let Some((alc, ark)) = &opts.astra_locked_lc {
+        // Dedicated seeds tailored to Astra wearing 23067 (high base ATK +36% ATK% +40% Team CDMG +24% Advance)
+        let mut a1 = s7.clone();
+        a1.ellen.rope_main = 2; // ERR
+        a1.astra.boots_main = 4; // SPD boots still easily clears 4000 ATK with 23067!
+        a1.astra.spd_rolls = 20;
+        a1.astra.stat_bias = 3; // max ATK transfer
+        a1.robins.lightcone_id = "24005".to_string();
+        a1.robins.rope_main = 3; // HP% rope
+        a1.robins.spd_rolls = 20;
+        a1.huohuo.lightcone_id = "21055".to_string();
+        a1.huohuo.spd_rolls = 20;
+        seeds.push(("23067-SPDAstra-ERR-24005-21055", a1.clone()));
+
+        let mut a2 = a1.clone();
+        a2.ellen.planar_set = 309; // Rutilant (+8% CR +20% Basic DMG vs CDMG dilution from 23067!)
+        a2.ellen.stat_bias = 4; // ATK% heavier
+        seeds.push(("23067-Ellen309-ERR-24005-21055", a2));
+
+        let mut a3 = a1.clone();
+        a3.astra.planar_set = 317; // Lushaka (+12% ATK to Ellen +5% ERR)
+        a3.astra.boots_main = 2; // ATK boots max Skill02 ATK transfer
+        a3.astra.spd_rolls = 18;
+        a3.huohuo.planar_set = 317;
+        seeds.push(("23067-Lushaka-ATKAstra-21055", a3));
+
+        let mut a4 = a1.clone();
+        a4.ellen.rope_main = 4; // ATK rope
+        a4.huohuo.lightcone_id = "21007".to_string(); // Shared Feeling
+        a4.policy.huohuo_skill_sp_min = 1;
+        seeds.push(("23067-SPDAstra-ATKRope-Shared", a4));
+
+        if opts.allow_qpq {
+            let mut a5 = a1.clone();
+            a5.huohuo.lightcone_id = "21021".to_string(); // QPQ
+            a5.qpq_preset = 1; // Ellen first
+            seeds.push(("23067-SPDAstra-ERR-QPQ-Ellen", a5.clone()));
+
+            let mut a6 = a5.clone();
+            a6.qpq_preset = 0; // Astra first (faster 23067 Ult!)
+            a6.ellen.rope_main = 4;
+            seeds.push(("23067-SPDAstra-ATK-QPQ-Astra", a6));
+
+            // 3-Vonwacq + Ellen SPD-boots + QPQ (directly mirrors the 304M 3-Vonwacq engine!)
+            let mut a7 = a1.clone();
+            a7.ellen.boots_main = 4;
+            a7.ellen.spd_rolls = 3;
+            a7.astra.spd_rolls = 15;
+            a7.astra.stat_bias = 1;
+            a7.robins.lightcone_id = "21054".to_string();
+            a7.robins.planar_set = 308;
+            a7.robins.spd_rolls = 14;
+            a7.huohuo.lightcone_id = "21021".to_string();
+            a7.huohuo.spd_rolls = 18;
+            a7.qpq_preset = 1;
+            seeds.push(("23067-3Vonwacq-SPDEllen-QPQ-E", a7.clone()));
+
+            let mut a8 = a7.clone();
+            a8.qpq_preset = 0;
+            seeds.push(("23067-3Vonwacq-SPDEllen-QPQ-A", a8.clone()));
+
+            let mut a9 = a7.clone();
+            a9.ellen.rope_main = 4; // ATK% rope backed by QPQ!
+            a9.qpq_preset = 1;
+            seeds.push(("23067-3Vonwacq-ATKRope-QPQ", a9));
+        }
+
+        for (_, t) in &mut seeds {
+            t.astra.lightcone_id = alc.clone();
+            t.astra.lightcone_rank = *ark;
+        }
+    }
+
+    if let Some((rlc, rrk)) = &opts.robins_locked_lc {
+        // Dedicated seeds tailored to RobinS wearing 23063 (+30% HP, +30% start adv, +20% Team SPD 【新声】, +1 SP on Ult)
+        let mut r1 = s7.clone();
+        r1.ellen.boots_main = 2; // ATK% boots backed by 23063 +20% Team SPD!
+        r1.ellen.rope_main = 2; // ERR rope
+        r1.ellen.spd_rolls = 0;
+        r1.astra.boots_main = 4;
+        r1.astra.spd_rolls = 15;
+        r1.astra.stat_bias = 1;
+        r1.robins.planar_set = 323; // 翁法罗斯 (+8% Team SPD -> total +40% Team SPD!)
+        r1.robins.rope_main = 3; // HP% rope
+        r1.robins.spd_rolls = 16;
+        r1.huohuo.lightcone_id = "21055".to_string();
+        r1.huohuo.planar_set = 308;
+        r1.huohuo.spd_rolls = 18;
+        seeds.push(("23063-ATKEllen-ERR-323-21055", r1.clone()));
+
+        let mut r2 = r1.clone();
+        r2.ellen.boots_main = 4; // Hyper-speed SPD boots Ellen + 23063 +20% SPD!
+        r2.ellen.spd_rolls = 3;
+        seeds.push(("23063-SPDEllen-ERR-323-21055", r2.clone()));
+
+        let mut r3 = r2.clone();
+        r3.robins.planar_set = 308; // 3-Vonwacq + 23063 (90% start adv -> 5 AV RobinS!)
+        seeds.push(("23063-3Vonwacq-SPDEllen-21055", r3.clone()));
+
+        let mut r4 = r1.clone();
+        r4.ellen.rope_main = 4; // ATK boots + ATK rope + Shared Feeling Huohuo (extra SP from 23063 Ult!)
+        r4.huohuo.lightcone_id = "21007".to_string();
+        r4.policy.huohuo_skill_sp_min = 1;
+        seeds.push(("23063-ATKEllen-ATKRope-Shared", r4));
+
+        let mut r5 = r2.clone();
+        r5.huohuo.planar_set = 317; // Lushaka Huohuo (+12% Ellen ATK)
+        r5.astra.spd_rolls = 20;
+        r5.huohuo.spd_rolls = 20;
+        seeds.push(("23063-SPDEllen-323-Lushaka", r5.clone()));
+
+        if opts.allow_qpq {
+            let mut rq1 = r5.clone();
+            rq1.huohuo.lightcone_id = "21021".to_string();
+            rq1.qpq_preset = 2; // RobinS -> Astra -> Ellen
+            seeds.push(("23063-SPDEllen-323-QPQ-RB", rq1.clone()));
+
+            let mut rq2 = r1.clone();
+            rq2.huohuo.lightcone_id = "21021".to_string();
+            rq2.huohuo.planar_set = 317;
+            rq2.qpq_preset = 2;
+            seeds.push(("23063-ATKEllen-323-QPQ-RB", rq2));
+        }
+
+        if let Some((alc, ark)) = &opts.astra_locked_lc {
+            for (_, t) in &mut seeds {
+                t.astra.lightcone_id = alc.clone();
+                t.astra.lightcone_rank = *ark;
+            }
+        }
+        for (_, t) in &mut seeds {
+            t.robins.lightcone_id = rlc.clone();
+            t.robins.lightcone_rank = *rrk;
+        }
+    }
+
+    if let Some((hlc, hrk)) = &opts.huohuo_locked_lc {
+        for (_, t) in &mut seeds {
+            t.huohuo.lightcone_id = hlc.clone();
+            t.huohuo.lightcone_rank = *hrk;
+        }
+    } else if !opts.allow_qpq {
         for (_, t) in &mut seeds {
             if t.huohuo.lightcone_id == "21021" {
                 t.huohuo.lightcone_id = "21055".to_string();
@@ -1848,11 +2042,29 @@ fn coordinate_descent_loadout(
     } else {
         vec![(134, 134), (110, 110), (104, 104), (102, 102), (134, 104)]
     };
-    let huohuo_lcs: Vec<&str> = HUOHUO_LEGAL_LCS
-        .iter()
-        .copied()
-        .filter(|&lc| opts.allow_qpq || lc != "21021")
-        .collect();
+    let astra_lcs: Vec<(String, u32)> = if let Some((alc, ark)) = &opts.astra_locked_lc {
+        vec![(alc.clone(), *ark)]
+    } else {
+        ASTRA_LEGAL_LCS.iter().map(|&lc| (lc.to_string(), 5)).collect()
+    };
+    let robins_lcs: Vec<(String, u32)> = if let Some((rlc, rrk)) = &opts.robins_locked_lc {
+        vec![(rlc.clone(), *rrk)]
+    } else {
+        ROBINS_LEGAL_LCS.iter().map(|&lc| (lc.to_string(), 5)).collect()
+    };
+    let huohuo_lcs: Vec<&str> = if let Some((hlc, _)) = &opts.huohuo_locked_lc {
+        HUOHUO_LEGAL_LCS
+            .iter()
+            .copied()
+            .filter(|&lc| lc == hlc.as_str())
+            .collect()
+    } else {
+        HUOHUO_LEGAL_LCS
+            .iter()
+            .copied()
+            .filter(|&lc| opts.allow_qpq || lc != "21021")
+            .collect()
+    };
     let ellen_planars: &[u32] = &[318, 309, 308, 317, 311, 301];
     let astra_outers: &[(u32, u32)] = &[
         (110, 110),
@@ -1897,10 +2109,11 @@ fn coordinate_descent_loadout(
                     }
                 }
             }
-            for &alc in ASTRA_LEGAL_LCS {
+            for (alc, ark) in &astra_lcs {
                 for &hlc in &huohuo_lcs {
                     let mut cand = team.clone();
-                    cand.astra.lightcone_id = alc.to_string();
+                    cand.astra.lightcone_id = alc.clone();
+                    cand.astra.lightcone_rank = *ark;
                     cand.huohuo.lightcone_id = hlc.to_string();
                     let sc = eval_loadout(gd, base_freesr, base_cfg, &cand);
                     if sc > best {
@@ -1910,9 +2123,10 @@ fn coordinate_descent_loadout(
                 }
             }
         } else {
-            for &alc in ASTRA_LEGAL_LCS {
+            for (alc, ark) in &astra_lcs {
                 let mut cand = team.clone();
-                cand.astra.lightcone_id = alc.to_string();
+                cand.astra.lightcone_id = alc.clone();
+                cand.astra.lightcone_rank = *ark;
                 let sc = eval_loadout(gd, base_freesr, base_cfg, &cand);
                 if sc > best {
                     best = sc;
@@ -1929,9 +2143,10 @@ fn coordinate_descent_loadout(
                 }
             }
         }
-        for &rlc in ROBINS_LEGAL_LCS {
+        for (rlc, rrk) in &robins_lcs {
             let mut cand = team.clone();
-            cand.robins.lightcone_id = rlc.to_string();
+            cand.robins.lightcone_id = rlc.clone();
+            cand.robins.lightcone_rank = *rrk;
             let sc = eval_loadout(gd, base_freesr, base_cfg, &cand);
             if sc > best {
                 best = sc;
@@ -1982,7 +2197,7 @@ fn coordinate_descent_loadout(
         }
         let s0 = team.ellen.spd_rolls;
         for spd in s0.saturating_sub(2)..=(s0 + 2).min(20) {
-            for bias in 0..=3u8 {
+            for bias in 0..=4u8 {
                 let mut cand = team.clone();
                 cand.ellen.spd_rolls = spd;
                 cand.ellen.stat_bias = bias;
@@ -2037,7 +2252,7 @@ fn coordinate_descent_loadout(
         }
         let s0 = team.astra.spd_rolls;
         for spd in s0.saturating_sub(2)..=(s0 + 2).min(20) {
-            for bias in 0..=2u8 {
+            for bias in 0..=4u8 {
                 let mut cand = team.clone();
                 cand.astra.spd_rolls = spd;
                 cand.astra.stat_bias = bias;
@@ -2295,9 +2510,24 @@ pub fn run_full_optimization_with_options(
         "HSR 4.7.54 Multi-Stage Loadout & Rotation Optimizer (300 AV | Ellen E{})",
         ellen_rank
     );
+    let astra_constraint = if let Some((alc, ark)) = &opts.astra_locked_lc {
+        format!("Astra LC locked {} S{}", alc, ark)
+    } else {
+        "Astra <=4* S5".to_string()
+    };
+    let robins_constraint = if let Some((rlc, rrk)) = &opts.robins_locked_lc {
+        format!("RobinS LC locked {} S{}", rlc, rrk)
+    } else {
+        "RobinS 24005 S5 + <=4*".to_string()
+    };
+    let huohuo_constraint = if let Some((hlc, hrk)) = &opts.huohuo_locked_lc {
+        format!("Huohuo LC locked {} S{}", hlc, hrk)
+    } else {
+        "Huohuo <=4*".to_string()
+    };
     println!(
-        "Constraints: Ellen LC locked 23066 S1 | Others <=4* (+ RobinS 24005 S5) | Quantum108={} | QPQ={}",
-        opts.allow_quantum_ellen, opts.allow_qpq
+        "Constraints: Ellen LC locked 23066 S1 | {} | {} | {} | Quantum108={} | QPQ={}",
+        astra_constraint, robins_constraint, huohuo_constraint, opts.allow_quantum_ellen, opts.allow_qpq
     );
     println!(
         "Relic Budget: 5* Lv15 legal mid-rolls (step=count), eff <= {}/{}/{}/{}",
@@ -2416,127 +2646,233 @@ pub fn run_full_optimization_with_options(
         }
     }
 
-    // Stage 3: Fine Local Speed-Tuning + LC + Set Perturbation around Best Beam Winner
+    // Stage 3: Fine Local Speed-Tuning + LC + Set Perturbation around Best Beam Winner (up to 2 iterative passes)
     println!("\n[Stage 3 - Fine Speed Breakpoint & Local Refinement around Best Winner]");
     let mut refined_team = best_beam_team.clone();
     let mut refined_beam_dmg = best_beam_damage;
     let mut refined_ops = best_beam_ops.clone();
     let mut refined_sim = best_beam_sim.take();
 
-    let mut local_cands: Vec<TeamLoadout> = Vec::new();
-    for delta in [-3i32, -2, -1, 1, 2, 3] {
-        let mut t1 = refined_team.clone();
-        t1.ellen.spd_rolls = (t1.ellen.spd_rolls as i32 + delta).clamp(0, 20) as u32;
-        local_cands.push(t1);
-
-        let mut t2 = refined_team.clone();
-        t2.astra.spd_rolls = (t2.astra.spd_rolls as i32 + delta).clamp(0, 20) as u32;
-        local_cands.push(t2);
-
-        let mut t3 = refined_team.clone();
-        t3.robins.spd_rolls = (t3.robins.spd_rolls as i32 + delta).clamp(0, 20) as u32;
-        local_cands.push(t3);
-
-        let mut t4 = refined_team.clone();
-        t4.huohuo.spd_rolls = (t4.huohuo.spd_rolls as i32 + delta).clamp(0, 20) as u32;
-        local_cands.push(t4);
-    }
-    let stage3_hlcs: Vec<&str> = ["21055", "21021", "20008", "20015", "21000", "21007"]
-        .into_iter()
-        .filter(|&lc| opts.allow_qpq || lc != "21021")
-        .collect();
-    for &hlc in &stage3_hlcs {
-        let qpq_opts: &[u8] = if hlc == "21021" { &[0, 1, 2, 3] } else { &[refined_team.qpq_preset] };
-        for &qp in qpq_opts {
-            for &erope in &[2u32, 4] {
-                if hlc != refined_team.huohuo.lightcone_id
-                    || qp != refined_team.qpq_preset
-                    || erope != refined_team.ellen.rope_main
-                {
-                    let mut t = refined_team.clone();
-                    t.huohuo.lightcone_id = hlc.to_string();
-                    t.qpq_preset = qp;
-                    t.ellen.rope_main = erope;
-                    local_cands.push(t);
-                }
-            }
-        }
-    }
+    let stage3_hlcs: Vec<&str> = if let Some((hlc, _)) = &opts.huohuo_locked_lc {
+        ["21055", "21021", "20008", "20015", "21000", "21007"]
+            .into_iter()
+            .filter(|&lc| lc == hlc.as_str())
+            .collect()
+    } else {
+        ["21055", "21021", "20008", "20015", "21000", "21007"]
+            .into_iter()
+            .filter(|&lc| opts.allow_qpq || lc != "21021")
+            .collect()
+    };
     let stage3_eouters: Vec<u32> = if opts.allow_quantum_ellen {
         vec![108, 134, 110]
     } else {
         vec![134, 110]
     };
-    for &eo in &stage3_eouters {
-        if eo != refined_team.ellen.outer_set_a || eo != refined_team.ellen.outer_set_b {
+    let screen_w = if opts.use_gpu { beam_width.min(128).max(64) } else { 24 };
+
+    for pass in 0..2 {
+        let pass_start_dmg = refined_beam_dmg;
+        let mut local_cands: Vec<TeamLoadout> = Vec::new();
+        let mut push_unique = |cand: TeamLoadout| {
+            let same_as_cur = cand.ellen == refined_team.ellen
+                && cand.astra == refined_team.astra
+                && cand.robins == refined_team.robins
+                && cand.huohuo == refined_team.huohuo
+                && cand.qpq_preset == refined_team.qpq_preset;
+            if same_as_cur {
+                return;
+            }
+            let dup = local_cands.iter().any(|x| {
+                x.ellen == cand.ellen
+                    && x.astra == cand.astra
+                    && x.robins == cand.robins
+                    && x.huohuo == cand.huohuo
+                    && x.qpq_preset == cand.qpq_preset
+            });
+            if !dup {
+                local_cands.push(cand);
+            }
+        };
+
+        for delta in [-4i32, -3, -2, -1, 1, 2, 3, 4] {
+            let mut t1 = refined_team.clone();
+            t1.ellen.spd_rolls = (t1.ellen.spd_rolls as i32 + delta).clamp(0, 20) as u32;
+            push_unique(t1);
+
+            let mut t2 = refined_team.clone();
+            t2.astra.spd_rolls = (t2.astra.spd_rolls as i32 + delta).clamp(0, 20) as u32;
+            push_unique(t2);
+
+            let mut t3 = refined_team.clone();
+            t3.robins.spd_rolls = (t3.robins.spd_rolls as i32 + delta).clamp(0, 20) as u32;
+            push_unique(t3);
+
+            let mut t4 = refined_team.clone();
+            t4.huohuo.spd_rolls = (t4.huohuo.spd_rolls as i32 + delta).clamp(0, 20) as u32;
+            push_unique(t4);
+        }
+        for &hlc in &stage3_hlcs {
+            let qpq_opts: &[u8] = if hlc == "21021" { &[0, 1, 2, 3] } else { &[refined_team.qpq_preset] };
+            for &qp in qpq_opts {
+                for &erope in &[2u32, 4] {
+                    let mut t = refined_team.clone();
+                    t.huohuo.lightcone_id = hlc.to_string();
+                    t.qpq_preset = qp;
+                    t.ellen.rope_main = erope;
+                    push_unique(t);
+                }
+            }
+        }
+        // Ellen sets/mains/bias
+        for &eo in &stage3_eouters {
             let mut t = refined_team.clone();
             t.ellen.outer_set_a = eo;
             t.ellen.outer_set_b = eo;
-            local_cands.push(t);
+            push_unique(t);
         }
-    }
-    for &epl in &[318u32, 317, 308, 309] {
-        if epl != refined_team.ellen.planar_set {
+        for &epl in &[318u32, 309, 317, 308] {
             let mut t = refined_team.clone();
             t.ellen.planar_set = epl;
-            local_cands.push(t);
+            push_unique(t);
         }
-    }
-    for &ebias in &[0u8, 1, 2, 3] {
-        if ebias != refined_team.ellen.stat_bias {
+        for &ebias in &[0u8, 1, 2, 3, 4] {
             let mut t = refined_team.clone();
             t.ellen.stat_bias = ebias;
-            local_cands.push(t);
+            push_unique(t);
         }
-    }
-    for &eboots in &[2u32, 4] {
-        if eboots != refined_team.ellen.boots_main {
+        for &ebody in &[4u32, 5] {
+            let mut t = refined_team.clone();
+            t.ellen.body_main = ebody;
+            push_unique(t);
+        }
+        for &eboots in &[2u32, 4] {
             let mut t = refined_team.clone();
             t.ellen.boots_main = eboots;
-            local_cands.push(t);
+            push_unique(t);
         }
-    }
-    for &eorb in &[6u32, 2] {
-        if eorb != refined_team.ellen.orb_main {
+        for &eorb in &[6u32, 2] {
             let mut t = refined_team.clone();
             t.ellen.orb_main = eorb;
-            local_cands.push(t);
+            push_unique(t);
         }
-    }
-    for &alc in &["21018", "21004", "21036", "22002"] {
-        if alc != refined_team.astra.lightcone_id {
+        // Astra LC (when not locked), sets, mains, bias
+        if opts.astra_locked_lc.is_none() {
+            for &alc in &["21018", "21004", "21036", "22002"] {
+                let mut t = refined_team.clone();
+                t.astra.lightcone_id = alc.to_string();
+                push_unique(t);
+            }
+        }
+        for &(aoa, aob) in &[(110u32, 110u32), (134, 134), (108, 108), (114, 125), (102, 102), (101, 101)] {
             let mut t = refined_team.clone();
-            t.astra.lightcone_id = alc.to_string();
-            local_cands.push(t);
+            t.astra.outer_set_a = aoa;
+            t.astra.outer_set_b = aob;
+            push_unique(t);
         }
-    }
-    for &rlc in &["24005", "21054", "20021", "21057"] {
-        if rlc != refined_team.robins.lightcone_id {
+        for &apl in &[308u32, 317, 310, 302] {
             let mut t = refined_team.clone();
-            t.robins.lightcone_id = rlc.to_string();
-            local_cands.push(t);
+            t.astra.planar_set = apl;
+            push_unique(t);
         }
-    }
+        for &aboots in &[2u32, 4] {
+            let mut t = refined_team.clone();
+            t.astra.boots_main = aboots;
+            push_unique(t);
+        }
+        for &abody in &[2u32, 4, 5] {
+            let mut t = refined_team.clone();
+            t.astra.body_main = abody;
+            push_unique(t);
+        }
+        for &aorb in &[2u32, 9] {
+            let mut t = refined_team.clone();
+            t.astra.orb_main = aorb;
+            push_unique(t);
+        }
+        for &abias in &[0u8, 1, 2, 3, 4] {
+            let mut t = refined_team.clone();
+            t.astra.stat_bias = abias;
+            push_unique(t);
+        }
+        // RobinS LC (when not locked, including coupled LC x SPD sweep), rope, boots, planar
+        if opts.robins_locked_lc.is_none() {
+            for &rlc in &["24005", "21054", "20021", "21057"] {
+                let mut t = refined_team.clone();
+                t.robins.lightcone_id = rlc.to_string();
+                push_unique(t);
+            }
+            for &rlc in &["24005", "21054"] {
+                for &rspd in &[8u32, 9, 10, 11, 12, 14, 16, 18, 20] {
+                    let mut t = refined_team.clone();
+                    t.robins.lightcone_id = rlc.to_string();
+                    t.robins.spd_rolls = rspd;
+                    push_unique(t);
+                }
+            }
+        } else {
+            for &rspd in &[0u32, 4, 8, 10, 12, 14, 16, 18, 20] {
+                let mut t = refined_team.clone();
+                t.robins.spd_rolls = rspd;
+                push_unique(t);
+            }
+        }
+        for &rrope in &[2u32, 3] {
+            let mut t = refined_team.clone();
+            t.robins.rope_main = rrope;
+            push_unique(t);
+        }
+        for &rboots in &[1u32, 4] {
+            let mut t = refined_team.clone();
+            t.robins.boots_main = rboots;
+            push_unique(t);
+        }
+        for &rpl in &[323u32, 308, 317, 310] {
+            let mut t = refined_team.clone();
+            t.robins.planar_set = rpl;
+            push_unique(t);
+        }
+        // Huohuo outer & planar
+        for &(hoa, hob) in &[(125u32, 125u32), (110, 110), (114, 125), (101, 101)] {
+            let mut t = refined_team.clone();
+            t.huohuo.outer_set_a = hoa;
+            t.huohuo.outer_set_b = hob;
+            push_unique(t);
+        }
+        for &hpl in &[308u32, 317, 310, 302] {
+            let mut t = refined_team.clone();
+            t.huohuo.planar_set = hpl;
+            push_unique(t);
+        }
 
-    let screen_w = if opts.use_gpu { beam_width.min(128).max(64) } else { 24 };
-    let mut screened: Vec<(f64, TeamLoadout)> = Vec::new();
-    for cand in local_cands {
-        let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
-        let cfg = config_from_team(base_cfg, &cand);
-        let (sc, _, _) = beam_search_combat_auto(&fast_gd, &fsr, &cfg, screen_w, opts.use_gpu);
-        screened.push((sc, cand));
-    }
-    screened.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    for (_, cand) in screened.into_iter().take(8) {
-        let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
-        let cfg = config_from_team(base_cfg, &cand);
-        let (sc, ops, sim) =
-            beam_search_combat_auto(&fast_gd, &fsr, &cfg, beam_width, opts.use_gpu);
-        if sc > refined_beam_dmg {
-            refined_beam_dmg = sc;
-            refined_team = cand;
-            refined_ops = ops;
-            refined_sim = Some(sim);
+        let mut screened: Vec<(f64, TeamLoadout)> = Vec::new();
+        for cand in local_cands {
+            let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
+            let cfg = config_from_team(base_cfg, &cand);
+            let (sc, _, _) = beam_search_combat_auto(&fast_gd, &fsr, &cfg, screen_w, opts.use_gpu);
+            screened.push((sc, cand));
+        }
+        screened.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        for (_, cand) in screened.into_iter().take(10) {
+            let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
+            let cfg = config_from_team(base_cfg, &cand);
+            let (sc, ops, sim) =
+                beam_search_combat_auto(&fast_gd, &fsr, &cfg, beam_width, opts.use_gpu);
+            if sc > refined_beam_dmg {
+                refined_beam_dmg = sc;
+                refined_team = cand;
+                refined_ops = ops;
+                refined_sim = Some(sim);
+            }
+        }
+        println!(
+            "  [Stage 3 Pass {}] Best Beam = {:>13.1} (gain {:+.1})",
+            pass + 1,
+            refined_beam_dmg,
+            refined_beam_dmg - pass_start_dmg
+        );
+        if refined_beam_dmg <= pass_start_dmg + 100.0 {
+            break;
         }
     }
 
@@ -2637,6 +2973,15 @@ pub fn run_full_optimization_with_options(
     println!("  QPQ预设={} | Policy={:?}", refined_team.qpq_preset, refined_team.policy);
     println!("-------------------------------------------------------------------------");
     let rep = final_sim.build_report();
+    println!(
+        "Gold Cost (隐金/原金/常驻)         : {} [{}-cost | 原金 {} | 隐去 {} | 常驻 {}]",
+        rep.gold.display,
+        rep.gold.hidden_gold,
+        rep.gold.gold_count,
+        rep.gold.hidden_gold_delta,
+        rep.gold.permanent_gold
+    );
+    println!("-------------------------------------------------------------------------");
     for c in &rep.characters {
         let p = &c.out_of_combat_panel;
         println!(
@@ -2683,14 +3028,20 @@ pub fn run_full_optimization_with_options(
     }
 
     if let Some(p) = save_freesr_path {
-        if let Some(parent) = std::path::Path::new(p).parent() {
+        let out_path = crate::gold::apply_cost_prefix_to_path(std::path::Path::new(p), rep.gold.hidden_gold);
+        if let Some(parent) = out_path.parent() {
             if !parent.as_os_str().is_empty() {
                 let _ = std::fs::create_dir_all(parent);
             }
         }
         let txt = serde_json::to_string_pretty(&final_fsr).unwrap();
-        std::fs::write(p, txt).expect("write optimized freesr-data.json");
-        println!("\nSaved optimized legal freesr config to {}", p);
+        std::fs::write(&out_path, txt).expect("write optimized freesr-data.json");
+        println!(
+            "\nSaved optimized legal freesr config ({} / {}-cost) to {}",
+            rep.gold.display,
+            rep.gold.hidden_gold,
+            out_path.display()
+        );
     }
 
     // Track true best auto team

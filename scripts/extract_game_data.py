@@ -26,7 +26,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 NANOKA_DIR = PROJECT_ROOT / "data" / "nanoka"
 OUT_GAME_DATA = PROJECT_ROOT / "data" / "game_data.json"
-FREESR_PATH = PROJECT_ROOT / "freesr-data" / "freesr-data.json"
+FREESR_PATH = PROJECT_ROOT / "freesr-data" / "8-cost-freesr-data.json"
 
 TARGET_CHARS = [
     ("1514", False),  # 艾莲

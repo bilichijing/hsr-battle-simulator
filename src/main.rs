@@ -33,7 +33,7 @@ fn main() {
     let mode = args.get(1).map(|s| s.as_str()).unwrap_or("sim");
 
     let root = project_root();
-    let mut freesr_path = root.join("freesr-data").join("freesr-data.json");
+    let mut freesr_path = root.join("freesr-data").join("8-cost-freesr-data.json");
     for i in 2..args.len() {
         if args[i] == "--freesr" && i + 1 < args.len() {
             freesr_path = PathBuf::from(&args[i + 1]);
@@ -122,6 +122,14 @@ fn main() {
                 report.config.enemy_toughness
             );
             println!("Config: {:?}", freesr_path);
+            println!(
+                "Gold Cost: {}  [{}-cost | 原金 {} | 隐去 {} | 常驻 {}]",
+                report.gold.display,
+                report.gold.hidden_gold,
+                report.gold.gold_count,
+                report.gold.hidden_gold_delta,
+                report.gold.permanent_gold
+            );
             println!("=========================================================================");
             println!(
                 "Total Damage: {:>14.1}  |  DPAV (Dmg/AV): {:>10.1}",
@@ -230,6 +238,38 @@ fn main() {
                         opts.allow_qpq = false;
                         i += 1;
                     }
+                    "--astra-lc" if i + 1 < args.len() => {
+                        let spec = &args[i + 1];
+                        if let Some((lc_id, rk_str)) = spec.split_once(':') {
+                            let rk = rk_str.parse::<u32>().unwrap_or(1).clamp(1, 5);
+                            opts.astra_locked_lc = Some((lc_id.to_string(), rk));
+                        } else {
+                            let default_rk = if spec == "23067" { 1 } else { 5 };
+                            opts.astra_locked_lc = Some((spec.to_string(), default_rk));
+                        }
+                        i += 2;
+                    }
+                    "--robins-lc" if i + 1 < args.len() => {
+                        let spec = &args[i + 1];
+                        if let Some((lc_id, rk_str)) = spec.split_once(':') {
+                            let rk = rk_str.parse::<u32>().unwrap_or(1).clamp(1, 5);
+                            opts.robins_locked_lc = Some((lc_id.to_string(), rk));
+                        } else {
+                            let default_rk = if spec == "23063" { 1 } else { 5 };
+                            opts.robins_locked_lc = Some((spec.to_string(), default_rk));
+                        }
+                        i += 2;
+                    }
+                    "--huohuo-lc" if i + 1 < args.len() => {
+                        let spec = &args[i + 1];
+                        if let Some((lc_id, rk_str)) = spec.split_once(':') {
+                            let rk = rk_str.parse::<u32>().unwrap_or(5).clamp(1, 5);
+                            opts.huohuo_locked_lc = Some((lc_id.to_string(), rk));
+                        } else {
+                            opts.huohuo_locked_lc = Some((spec.to_string(), 5));
+                        }
+                        i += 2;
+                    }
                     "--out-freesr" if i + 1 < args.len() => {
                         out_freesr = Some(args[i + 1].clone());
                         i += 2;
@@ -299,6 +339,14 @@ fn main() {
                 sim_beam.total_damage / final_cfg.max_av
             );
             let rep = sim_beam.build_report();
+            println!(
+                "Gold Cost: {} [{}-cost | 原金 {} | 隐去 {} | 常驻 {}]",
+                rep.gold.display,
+                rep.gold.hidden_gold,
+                rep.gold.gold_count,
+                rep.gold.hidden_gold_delta,
+                rep.gold.permanent_gold
+            );
             if let Some(p) = out_json {
                 let s = serde_json::to_string_pretty(&rep).unwrap();
                 fs::write(&p, s).expect("write replay JSON");
@@ -369,6 +417,13 @@ fn main() {
                             "3" => QpqMode::LowestEnergyRatio,
                             _ => QpqMode::default(),
                         };
+                        i += 2;
+                    }
+                    "--policy-from-summary" if i + 1 < args.len() => {
+                        let txt = fs::read_to_string(&args[i + 1]).expect("read summary JSON");
+                        let summary: OptimizationSummary =
+                            serde_json::from_str(&txt).expect("parse OptimizationSummary");
+                        cfg.ai_policy = summary.best_team.policy;
                         i += 2;
                     }
                     "--out-report" if i + 1 < args.len() => {
@@ -468,6 +523,14 @@ fn main() {
             println!("-------------------------------------------------------------------------");
 
             let rep = best_sim.build_report();
+            println!(
+                "  Gold Cost          : {} ({}-cost | 原金 {} | 隐去 {} | 常驻 {})",
+                rep.gold.display,
+                rep.gold.hidden_gold,
+                rep.gold.gold_count,
+                rep.gold.hidden_gold_delta,
+                rep.gold.permanent_gold
+            );
             for c in &rep.characters {
                 let p = &c.out_of_combat_panel;
                 println!(

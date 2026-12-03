@@ -60,7 +60,7 @@ pub fn run_server(
     let initial_source = freesr_path
         .file_name()
         .and_then(|s| s.to_str())
-        .unwrap_or("freesr-data.json")
+        .unwrap_or("8-cost-freesr-data.json")
         .to_string();
 
     let state = Arc::new(AppState {
@@ -193,7 +193,7 @@ fn handle_connection(mut stream: TcpStream, state: &AppState) {
                                 .freesr_path
                                 .file_name()
                                 .and_then(|s| s.to_str())
-                                .unwrap_or("freesr-data.json")
+                                .unwrap_or("8-cost-freesr-data.json")
                                 .to_string();
                             *state.freesr.lock().unwrap() = fsr;
                             *state.freesr_source.lock().unwrap() = src.clone();

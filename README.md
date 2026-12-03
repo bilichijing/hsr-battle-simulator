@@ -4,7 +4,7 @@
 
 - **艾莲 (`1514`)** — 毁灭 / 冰 · 专武《雨天请勿排班》S1（支持 E0~E6 完整星魂与零号连线）
 - **耀嘉音 (`1515`)** — 同谐 / 量子 · 支持《闪亮如她》《舞！舞！舞！》等全部同谐光锥与零号连线
-- **知更鸟•晴歌 (`1512`)** — 记忆 / 风（含忆灵「晴空乐手」与 Fever 倒计时）· 支持《记忆永不落幕》等全部记忆光锥
+- **知更鸟•晴歌 (`1512`)** — 记忆 / 风（含忆灵「晴空乐手」与 Fever 倒计时）· 支持《你将起身歌唱》《记忆永不落幕》等全部记忆光锥
 - **藿藿 (`1217`, 加强版 `enhanced_id=1`)** — 丰饶 / 风 · 支持《直到明天的明天》《等价交换》《同一种心情》等全部丰饶光锥
 
 配装统一读取项目 `freesr-data/` 目录下的 JSON 文件（保留完整 `battle_config` 与角色元数据），支持在 Web 界面随时拖拽/选择导入新的 `freesr-data.json`（或通过命令行 `--freesr` 指定路径）实时刷新 4 名角色的等级、突破、已解锁行迹、光锥（覆盖 4 命途全部 76 把光锥）、6 件遗器主副词条（覆盖全部 64 套遗器及任意星级/强化等级）与局外/战内面板。核心战斗逻辑与触发时序均已逐项核对 **4.7.54 客户端 `DesignData` 二进制（`ConfigAbility` / Excel `FixPoint`）及多轮实机录屏验证**。
@@ -17,17 +17,22 @@
 hsr-battle-simulator/
 ├── Cargo.toml                            # Rust 工程配置（仅依赖 serde / serde_json，GPU 零额外 crate）
 ├── AGENTS.md                             # 实机对齐不变量、配装约束与工程护栏
-├── freesr-data/                          # 统一存放配装 JSON（含完整 battle_config）
-│   ├── freesr-data.json                  # 原始基线配装文件（只读基线）
-│   ├── optimized-freesr-data.json        # 常规星魂优化配装
-│   ├── optimized-e6-freesr-data.json     # E6 全池最优配装（含等价交换 QPQ）
-│   └── optimized-e6-noqpq-freesr-data.json # E6 100% 确定性无 QPQ 配装
+├── freesr-data/                                         # 统一存放配装 JSON（含完整 battle_config 与隐金 x-cost 前缀）
+│   ├── 8-cost-freesr-data.json                          # 原始基线配装文件（只读基线，8(10)金）
+│   ├── 8-cost-optimized-freesr-data.json                # 常规星魂优化配装（8(10)金）
+│   ├── 12-cost-optimized-e6-freesr-data.json            # E6 DDD 全池最优配装（含等价交换 QPQ，12(14)金）
+│   ├── 12-cost-optimized-e6-noqpq-freesr-data.json      # E6 DDD 100% 确定性无 QPQ 配装（12(14)金）
+│   ├── 13-cost-optimized-e6-23067-freesr-data.json             # E6 闪亮如她 S1 等价交换上限配装（13(15)金）
+│   ├── 13-cost-optimized-e6-23067-noqpq-freesr-data.json       # E6 闪亮如她 S1 确定性无 QPQ 配装（13(15)金）
+│   ├── 14-cost-optimized-e6-23067-23063-freesr-data.json       # E6 闪亮如她+你将起身歌唱 S1 等价交换配装（14(16)金）
+│   └── 14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json # E6 闪亮如她+你将起身歌唱 S1 确定性无 QPQ 最优配装（14(16)金）
 ├── data/
 │   ├── game_data.json                    # Python 从 4.7.54 nanoka/包体提取的标准化战斗数据
 │   └── nanoka/                           # 4.7.54 原始 JSON 缓存
 ├── src/                                  # Rust 核心模拟引擎 + GPU 引擎 + 优化器 + HTTP 服务
 │   ├── main.rs                           # CLI 入口（sim / serve / optimize / gpu-beam / gpu-bench / replay）
-│   ├── lib.rs                            # 模块导出与 19 项实机/GPU 回归单元测试
+│   ├── lib.rs                            # 模块导出与 24 项实机/金数/GPU 回归单元测试
+│   ├── gold.rs                           # 配队原金/隐金/常驻金计算器（兼容 aha-website 规则 + 耀嘉音同吉尔伽美什）
 │   ├── types.rs                          # 枚举、配置、AI 策略、伤害乘区明细、日志与确定性 PRNG
 │   ├── data.rs                           # game_data.json 与 freesr-data.json 解析及局外面板计算
 │   ├── stats.rs                          # 面板汇总（区分 atk_convert / hp_convert 防递归转化）
@@ -51,10 +56,11 @@ hsr-battle-simulator/
 │   ├── index.html                        # 主界面（自动模拟 / 交互排轴 / 面板与增益 / 乘区弹窗）
 │   ├── styles.css                        # 深色主题样式
 │   └── app.js                            # 配置管理、SVG AV 时间轴、伤害乘区弹窗与快捷键排轴
-└── scripts/                              # Python 辅助脚本
+└── scripts/                              # Python / PowerShell 辅助脚本
     ├── extract_game_data.py              # 4.7.54 nanoka/包体数据抓取与标准化生成
     ├── inspect_package.py                # 游戏包体 DesignV/ConfigAbility 二进制分析脚本
-    └── run_and_verify.py                 # 自动化基准测试、守恒校验与 HTTP 端到端探针
+    ├── run_and_verify.py                 # 自动化基准测试、守恒校验与 HTTP 端到端探针
+    └── upload_aha_records.ps1            # 阿哈网 AI 排轴成绩批量上传脚本（环境变量读取 Key）
 ```
 
 ---
@@ -71,7 +77,7 @@ cargo build --release
 .\target\release\hsr-battle-simulator.exe sim
 
 # 指定自定义 freesr-data、3 目标木桩、覆写星魂并导出完整 JSON 报告
-.\target\release\hsr-battle-simulator.exe sim --freesr freesr-data/optimized-e6-noqpq-freesr-data.json --enemies 3 --json report_3t.json
+.\target\release\hsr-battle-simulator.exe sim --freesr freesr-data/13-cost-optimized-e6-23067-noqpq-freesr-data.json --enemies 3 --json report_3t.json
 ```
 
 ### 2. 本地 NVIDIA GPU（OpenCL 3.0）排轴搜索与性能基准
@@ -81,22 +87,22 @@ cargo build --release
 ```powershell
 # 1. 对指定配装运行超宽 GPU Beam Search + 32,768 局并行 LNS Rollout 微调并打印完整手操轴
 .\target\release\hsr-battle-simulator.exe gpu-beam `
-  --freesr freesr-data/optimized-e6-noqpq-freesr-data.json `
+  --freesr freesr-data/13-cost-optimized-e6-23067-noqpq-freesr-data.json `
   --beam 4096 --rollouts 32768
 
 # 2. 对比 CPU Beam Search 与本地 GPU 不同束宽的耗时、吞吐与 CPU 复验伤害
 .\target\release\hsr-battle-simulator.exe gpu-bench `
-  --freesr freesr-data/optimized-e6-noqpq-freesr-data.json `
+  --freesr freesr-data/12-cost-optimized-e6-noqpq-freesr-data.json `
   --cpu-beam 64 --gpu-beams 64,256,1024,4096 --rollouts 32768
 
-# 3. 配装 + 排轴联合优化（开启 --gpu 使用 RTX GPU 加速全部 Beam 阶段与终局 Rollout）
+# 3. 配装 + 排轴联合优化（开启 --gpu 使用 RTX GPU 加速，导出时自动按隐金补上 {N}-cost- 前缀）
 .\target\release\hsr-battle-simulator.exe optimize --gpu --beam 512 --rollouts 16384 `
-  --rank 1514:6 --no-qpq `
-  --out-freesr freesr-data/optimized-e6-noqpq-freesr-data.json `
+  --rank 1514:6 --no-qpq --astra-lc 23067:1 `
+  --out-freesr freesr-data/optimized-e6-23067-noqpq-freesr-data.json `
   --out-summary opt_summary.json
 
 # 4. 独立回放优化结果摘要并校验 100% 可复现性
-.\target\release\hsr-battle-simulator.exe replay --freesr freesr-data/optimized-e6-noqpq-freesr-data.json --summary opt_summary.json
+.\target\release\hsr-battle-simulator.exe replay --freesr freesr-data/13-cost-optimized-e6-23067-noqpq-freesr-data.json --summary opt_summary.json
 ```
 
 > **RTX 4060 Laptop GPU（24 CUs / 8 GiB VRAM）实测表现**：

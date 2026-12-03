@@ -44,7 +44,7 @@ const SKILL_TYPE_ZH = {
 let currentReport = null;
 let interactiveActive = false;
 let activeTab = "auto";
-let currentFreesrSource = "freesr-data.json";
+let currentFreesrSource = "8-cost-freesr-data.json";
 
 const $ = (id) => document.getElementById(id);
 
@@ -145,6 +145,12 @@ function renderKpis(report) {
   $("kpiAvProgress").textContent = `${report.total_av.toFixed(2)} / ${report.max_av.toFixed(0)} AV${
     report.finished ? " (已完成)" : " (进行中)"
   }`;
+
+  const g = report.gold;
+  if (g) {
+    $("kpiGoldCost").textContent = g.display || `${g.hidden_gold}金`;
+    $("kpiGoldSub").textContent = `${g.hidden_gold}-cost ｜ 原金 ${g.gold_count} · 隐去 ${g.hidden_gold_delta} · 常驻 ${g.permanent_gold}`;
+  }
 
   const e0 = report.enemies && report.enemies[0];
   if (e0) {
@@ -733,7 +739,7 @@ async function resetFreesrToDisk() {
     const cfg = buildConfigFromUI();
     cfg.rank_overrides = {};
     const resp = await apiPost("/api/freesr/reset", { config: cfg });
-    currentFreesrSource = resp.source || "freesr-data.json";
+    currentFreesrSource = resp.source || "8-cost-freesr-data.json";
     syncRanksFromMap(resp.ranks);
     interactiveActive = false;
     renderAll(resp.report);
@@ -749,7 +755,7 @@ async function initApp() {
     const res = await fetch("/api/freesr/status");
     if (res.ok) {
       const st = await res.json();
-      currentFreesrSource = st.source || "freesr-data.json";
+      currentFreesrSource = st.source || "8-cost-freesr-data.json";
       syncRanksFromMap(st.ranks);
       setFreesrStatus(`当前配置：${currentFreesrSource}`);
     }

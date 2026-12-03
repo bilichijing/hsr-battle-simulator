@@ -528,7 +528,7 @@ pub struct GpuSimState {
     pub r121_cd_turns: [u32; 4],
     pub r121_cd_stacks: [u32; 4],
     pub r121_cd_skip: [u32; 4],
-    pub _pad_end: u32,
+    pub lc23063_new_voice_turns: u32,
 }
 
 /// Compact 32-byte metadata written per candidate child by GPU beam expansion kernel.
@@ -2073,6 +2073,7 @@ pub fn pack_sim_state(sim: &BattleSim) -> GpuSimState {
     s.lc23066_hunt_turns = sim.buffs.get("lc_23066_hunt", ID_ELLEN).map(|b| b.remaining_turns).unwrap_or(0);
     s.lc23066_hunt_skip = sim.buffs.get("lc_23066_hunt", ID_ELLEN).map(|b| if b.skip_next_end_tick { 1 } else { 0 }).unwrap_or(0);
     s.lc23067_echo_turns = sim.buffs.get("lc_23067_echo", ID_ASTRA).map(|b| b.remaining_turns).unwrap_or(0);
+    s.lc23063_new_voice_turns = sim.buffs.get("lc_23063_new_voice", ID_ROBINS).map(|b| b.remaining_turns).unwrap_or(0);
     s.lc20021_used = if sim.lc_20021_used { 1 } else { 0 };
     s.lc20022_stacks = sim.lc_20022_stacks;
 

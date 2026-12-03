@@ -309,7 +309,7 @@ typedef struct {
     uint r121_cd_turns[4];
     uint r121_cd_stacks[4];
     uint r121_cd_skip[4];
-    uint _pad_end;
+    uint lc23063_new_voice_turns;
 } GpuSimState;
 
 typedef struct {
@@ -462,7 +462,7 @@ static inline uint ellen_a2_provider_count(const __global GpuTeamParams* p, cons
     // RobinS provides positive buff to Ellen?
     int rb_p = (p->rank[U_ROBINS] >= 2) || (s->rb_maze_turns[U_ELLEN] > 0) || (s->rb_in_fever != 0)
         || (s->chord_turns[U_ELLEN] > 0) || (s->rb_guest_target == U_ELLEN && s->rb_guest_turns > 0)
-        || (s->lc24005_dmg_turns[U_ELLEN] > 0) || (s->r127_active != 0)
+        || (s->lc24005_dmg_turns[U_ELLEN] > 0) || (s->lc23063_new_voice_turns > 0) || (s->r127_active != 0)
         || ((p->relic_mask[U_ROBINS] & (1u << 5)) != 0 && s->rb_servant_alive != 0)
         || (s->r114_spd_turns[U_ELLEN] > 0 && (p->relic_mask[U_ROBINS] & (1u << 2)) != 0)
         || (s->r121_cd_turns[U_ELLEN] > 0);
@@ -602,6 +602,10 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
     if (s->lc23067_echo_turns > 0) {
         cd += p->lc_p[U_ASTRA * 4 + 2];
     }
+    // LC 23063 (RobinS Sig 【新声】 +20%..40% Team SPD)
+    if (s->lc23063_new_voice_turns > 0) {
+        spd_pct += p->lc_p[U_ROBINS * 4 + 2];
+    }
     // LC 24005 (记忆永不落幕 +16% Team DMG)
     if (s->lc24005_dmg_turns[cid] > 0) {
         dmg += p->lc_p[U_ROBINS * 4 + 1];
@@ -709,6 +713,7 @@ static NOINLINE LiveStats compute_servant_stats(const __global GpuTeamParams* p,
     if (s->astra_ult_turns > 0 && p->rank[U_ASTRA] >= 6) res_pen += p->astra_e6_res_pen;
     if (s->astra_sk2_turns > 0) atk_conv += s->astra_sk2_atk_cached;
     if (s->lc23067_echo_turns > 0) cd += p->lc_p[U_ASTRA * 4 + 2];
+    if (s->lc23063_new_voice_turns > 0) spd_pct += p->lc_p[U_ROBINS * 4 + 2];
     if (s->lc24005_dmg_turns[T_SERVANT] > 0) dmg += p->lc_p[U_ROBINS * 4 + 1];
     if (s->lc21036_mode == 1) basic_dmg += p->lc_p[U_ASTRA * 4 + 0];
     if (p->lc_id[U_ROBINS] == 21057 && s->rb_servant_alive != 0) cd += p->lc_p[U_ROBINS * 4 + 1];
@@ -1071,6 +1076,9 @@ static NOINLINE void gear_on_after_skill(const __global GpuTeamParams* p, GpuSim
         if (s->rb_servant_alive != 0 && s->rb_in_fever != 0) apply_action_advance(s, cid, U_SERVANT, adv);
         s->lc23067_echo_turns = (uint)p->lc_p[cid * 4 + 3];
         if (s->lc23067_echo_turns == 0) s->lc23067_echo_turns = 4;
+    }
+    if (lc == 23063 && sk_type == SK_ULTRA) {
+        if (s->sp < 5) s->sp += 1;
     }
     if (lc == 21018 && sk_type == SK_ULTRA) {
         double adv = p->lc_p[cid * 4 + 0];
@@ -1486,6 +1494,8 @@ static void tick_turn_start(GpuSimState* s, int actor) {
         if (s->lc23067_echo_turns > 0) s->lc23067_echo_turns -= 1;
     } else if (actor == U_HUOHUO) {
         if (s->hh_dp_turns > 0) s->hh_dp_turns -= 1;
+    } else if (actor == U_ROBINS) {
+        if (s->lc23063_new_voice_turns > 0) s->lc23063_new_voice_turns -= 1;
     }
     // TargetTurnStart: RobinS 特邀嘉宾
     if (s->rb_guest_target == actor && s->rb_guest_turns > 0) {
@@ -1919,6 +1929,8 @@ static ulong compute_dedup_hash(const GpuSimState* s) {
             | ((ulong)s->rb_in_fever << 12)
             | ((ulong)s->rb_servant_alive << 13)
             | ((ulong)(uint)(s->hyper_value / 4.0) << 14)
+            | ((ulong)s->lc23067_echo_turns << 24)
+            | ((ulong)s->lc23063_new_voice_turns << 28)
     );
     h = mix64(h, (ulong)(uint)(s->e1_recorded_damage / 1500000.0));
     return h;

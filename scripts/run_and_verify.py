@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BIN_RELEASE = ROOT / "target" / "release" / "hsr-battle-simulator.exe"
 BIN_DEBUG = ROOT / "target" / "debug" / "hsr-battle-simulator.exe"
-FREESR_PATH = ROOT / "freesr-data" / "freesr-data.json"
+FREESR_PATH = ROOT / "freesr-data" / "8-cost-freesr-data.json"
 
 
 def find_binary() -> Path:

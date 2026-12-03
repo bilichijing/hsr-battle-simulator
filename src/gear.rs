@@ -40,6 +40,24 @@ impl BattleSim {
                 });
             }
 
+            // LC 23063 (你将起身歌唱): Battle start grants 【新声】 (2 turns on wearer turn start -> All allies +20%..40% SPD)
+            if b.lightcone_id == "23063" {
+                let dur = b.lightcone_params.get(3).copied().unwrap_or(2.0) as u32;
+                self.buffs.upsert(Buff {
+                    key: "lc_23063_new_voice".to_string(),
+                    name: "新声(23063·主体)".to_string(),
+                    source_id: cid.clone(),
+                    target_id: cid.clone(),
+                    tick_kind: BuffTickKind::SourceTurnStart,
+                    remaining_turns: dur,
+                    stacks: 1,
+                    max_stacks: 1,
+                    bonus_per_stack: StatBonus::default(),
+                    is_positive: true,
+                    skip_next_end_tick: false,
+                });
+            }
+
             // LC 20019 (调和): Battle start -> All allies +20 flat SPD for 1 turn
             if b.lightcone_id == "20019" {
                 let spd_add = b.lightcone_params.first().copied().unwrap_or(20.0);
@@ -224,7 +242,8 @@ impl BattleSim {
         }
     }
 
-    /// Battle-start action advances from gear: Relic 308 (生命的翁瓦克) >= 120 SPD -> 40% advance.
+    /// Battle-start action advances from gear: Relic 308 (生命的翁瓦克) >= 120 SPD -> 40% advance,
+    /// LC 23063 (你将起身歌唱) -> 30%..40% advance.
     pub fn gear_on_battle_start_advances(&mut self) {
         let cids = self.char_ids();
         for cid in cids {
@@ -236,6 +255,10 @@ impl BattleSim {
                 if self.final_stats(&cid).spd >= spd_req {
                     self.queue.apply_advance(&cid, adv, false);
                 }
+            }
+            if self.build(&cid).lightcone_id == "23063" {
+                let adv = self.build(&cid).lightcone_params.get(1).copied().unwrap_or(0.30);
+                self.queue.apply_advance(&cid, adv, false);
             }
         }
     }
@@ -302,6 +325,37 @@ impl BattleSim {
             }
         } else {
             self.buffs.remove_all_by_key("lc_23067_echo_team");
+        }
+
+        // 2b. LC 23063 【新声】 (New Voice): aura +20%..40% SPD to all allies (incl. Servant) while host buff is active
+        let mut nv_active: Option<(String, f64)> = None;
+        for cid in &cids {
+            if self.build(cid).lightcone_id == "23063" && self.buffs.has_key("lc_23063_new_voice", cid) {
+                let spd = self.build(cid).lightcone_params.get(2).copied().unwrap_or(0.20);
+                nv_active = Some((cid.clone(), spd));
+                break;
+            }
+        }
+        if let Some((src, spd)) = nv_active {
+            for tid in all_ally_targets {
+                let mut sb = StatBonus::default();
+                sb.spd_pct = spd;
+                self.buffs.upsert(Buff {
+                    key: "lc_23063_new_voice_team".to_string(),
+                    name: "新声(23063·全队加速)".to_string(),
+                    source_id: src.clone(),
+                    target_id: tid.clone(),
+                    tick_kind: BuffTickKind::Permanent,
+                    remaining_turns: 0,
+                    stacks: 1,
+                    max_stacks: 1,
+                    bonus_per_stack: sb,
+                    is_positive: true,
+                    skip_next_end_tick: false,
+                });
+            }
+        } else {
+            self.buffs.remove_all_by_key("lc_23063_new_voice_team");
         }
 
         // 3. Relic 318 (奇想蕉乐园): +32% extra CDMG when wearer's summon/memosprite exists
@@ -928,6 +982,12 @@ impl BattleSim {
                     b.lightcone_params.get(2).copied().unwrap_or(0.40) * 100.0
                 ));
             }
+        }
+
+        // LC 23063 (你将起身歌唱): After Ult -> Recover 1 SP
+        if b.lightcone_id == "23063" && skill_type == SkillType::Ultra {
+            self.gain_sp(1);
+            log.notes.push("你将起身歌唱：施放终结技后恢复1点战技点".to_string());
         }
 
         // LC 21018 (舞！舞！舞！): After Ult -> AllLightTeam Action Advance (16%..24%)

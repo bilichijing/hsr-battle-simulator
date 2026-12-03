@@ -5,6 +5,7 @@ use crate::data::{
     build_team_from_freesr, CharacterBuild, FreesrRoot, GameData, RelicPieceView, SkillLevels,
 };
 use crate::enemy::EnemyUnit;
+use crate::gold::{calculate_gold_from_builds, GoldCalculationResult};
 use crate::stats::{BaseStats, FinalStats, StatBonus};
 use crate::types::{
     ActionChoice, ActionLog, DamageRecord, DamageType, Element, SimpleRng, SimConfig, SkillType,
@@ -170,6 +171,7 @@ pub struct SimReport {
     pub sp: i32,
     pub total_damage: f64,
     pub dpav: f64,
+    pub gold: GoldCalculationResult,
     pub characters: Vec<CharSummary>,
     pub enemies: Vec<EnemyUnit>,
     pub queue: Vec<ActionEntry>,
@@ -1489,6 +1491,7 @@ impl BattleSim {
             sp: self.sp,
             total_damage: total,
             dpav: total / denom_av,
+            gold: calculate_gold_from_builds(&self.builds),
             characters: chars,
             enemies: self.enemies.clone(),
             queue: self.queue.sorted_snapshot(),
