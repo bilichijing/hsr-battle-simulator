@@ -199,8 +199,6 @@ impl BattleSim {
                 log.notes.push(format!("刷新【禳命】至{}回合，恢复{:.2}能量", dur, g));
 
                 self.gear_on_after_skill(ID_HUOHUO, SkillType::Skill, &mut log);
-                self.refresh_dynamic_buffs();
-                self.robins_check_hyper_thresholds(&mut log);
                 self.finalize_log(log);
             }
         }

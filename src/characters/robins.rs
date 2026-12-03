@@ -419,10 +419,8 @@ impl BattleSim {
                 let g_sk = self.add_energy(ID_ROBINS, 30.0, false);
                 log.notes.push(format!("战技+{:.2}能量", g_sk));
 
-                // Relic 127 & LC 24005 trigger AFTER Skill (Betsy is already on field -> Relic 127 activates Turn 1!)
+                // Relic 127 & LC 24005 trigger AFTER Skill (`gear_on_after_skill` also runs Fever InsertAbility check at the end!)
                 self.gear_on_after_skill(ID_ROBINS, SkillType::Skill, &mut log);
-                self.refresh_dynamic_buffs();
-                self.robins_check_hyper_thresholds(&mut log);
                 self.finalize_log(log);
             }
             ActionChoice::Basic => {
@@ -631,6 +629,7 @@ impl BattleSim {
 
         // Servant attack triggers Astra 切分音 (+1) and RobinS 气氛值 (pre-attack), NOT Ellen 邦布帮帮
         self.on_ally_attack_finished(&mut log, ID_ROBINS_SERVANT, SkillType::MemospriteSkill, false, true, false);
+        self.robins_check_hyper_thresholds(&mut log);
         if self.robins.currently_using_skill.as_deref() == Some(ID_ROBINS_SERVANT) {
             self.robins.currently_using_skill = None;
         }

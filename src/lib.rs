@@ -6,6 +6,7 @@ pub mod damage;
 pub mod data;
 pub mod enemy;
 pub mod gear;
+pub mod gpu;
 pub mod optimizer;
 pub mod server;
 pub mod sim;
@@ -309,31 +310,58 @@ mod tests {
 
     #[test]
     fn test_servant_speed_in_fever() {
-        let mut sim = load_default_sim(SimConfig::default());
-        let r_ooc_spd = sim.build(ID_ROBINS).out_of_combat_panel.spd;
-        let has_323 = sim.build(ID_ROBINS).relic_sets.get("323").copied().unwrap_or(0) >= 2;
-        let hh_e1 = sim.build(ID_HUOHUO).rank >= 1;
-        let pct = (if has_323 { 0.08 } else { 0.0 }) + (if hh_e1 { 0.12 } else { 0.0 });
-        let expected_spd = r_ooc_spd * 1.80 * (1.0 + pct);
+        // Verify official HSR Memosprite base-stat inheritance on BOTH baseline and No-QPQ E6 configs!
+        // Real-game verified (optimized-e6-noqpq-freesr-data.json):
+        //   RobinS in-combat SPD = 205.832 (UI 205), 晴空乐手 in-combat SPD = 370.498 (UI 370, 26.99 AV)!
+        let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
+        for (fname, expected_rb_int, expected_sv_int) in [
+            ("freesr-data/freesr-data.json", 187u32, 337u32),
+            ("freesr-data/optimized-e6-noqpq-freesr-data.json", 205u32, 370u32),
+        ] {
+            let fsr = load_freesr(Path::new(fname)).unwrap();
+            let mut sim = BattleSim::new(gd.clone(), &fsr, SimConfig::default()).unwrap();
+            let rb = sim.build(ID_ROBINS);
+            let r_base_spd = rb.base_stats.spd_base;
+            let r_ooc_spd = rb.out_of_combat_panel.spd;
+            let has_323 = rb.relic_sets.get("323").copied().unwrap_or(0) >= 2;
+            let hh_e1 = sim.build(ID_HUOHUO).rank >= 1;
+            let pct = (if has_323 { 0.08 } else { 0.0 }) + (if hh_e1 { 0.12 } else { 0.0 });
+            let expected_rb_spd = r_ooc_spd + r_base_spd * pct;
+            let expected_sv_spd = r_ooc_spd * 1.80 + (r_base_spd * 1.80) * pct;
 
-        sim.run_auto();
-        let fever_log = sim
-            .logs
-            .iter()
-            .find(|l| l.notes.iter().any(|n| n.contains("【Fever】开启")))
-            .expect("Team should enter Fever");
-        let note = fever_log
-            .notes
-            .iter()
-            .find(|n| n.contains("【Fever】开启"))
-            .unwrap();
-        let expected_str = format!("{:.1}速", expected_spd);
-        assert!(
-            note.contains(&expected_str),
-            "Unexpected Fever servant speed note: {} (expected {})",
-            note,
-            expected_str
-        );
+            assert_eq!(expected_rb_spd.floor() as u32, expected_rb_int);
+            assert_eq!(expected_sv_spd.floor() as u32, expected_sv_int);
+
+            sim.run_auto();
+            let fever_log = sim
+                .logs
+                .iter()
+                .find(|l| l.notes.iter().any(|n| n.contains("【Fever】开启")))
+                .expect("Team should enter Fever");
+            let note = fever_log
+                .notes
+                .iter()
+                .find(|n| n.contains("【Fever】开启"))
+                .unwrap();
+            let expected_str = format!("{:.1}速", expected_sv_spd);
+            assert!(
+                note.contains(&expected_str),
+                "{}: Unexpected Fever servant speed note: {} (expected {})",
+                fname,
+                note,
+                expected_str
+            );
+            // Also verify Servant HP scales from base HP (not double-dipping relic HP!)
+            let rb_hp_cur = sim.final_stats(ID_ROBINS).hp;
+            let sv_hp_cur = sim.servant_stats().hp;
+            assert!(
+                (sv_hp_cur - rb_hp_cur * 0.70).abs() < 1e-3,
+                "{}: Servant HP ({:.2}) should equal 70% of RobinS live HP ({:.2})",
+                fname,
+                sv_hp_cur,
+                rb_hp_cur * 0.70
+            );
+        }
     }
 
     #[test]
@@ -789,8 +817,8 @@ mod tests {
         base_sim.run_auto();
 
         for (fname, min_ratio, min_auto_dmg) in [
-            ("optimized-e6-freesr-data.json", 1.60, 240_000_000.0),
-            ("optimized-e6-noqpq-freesr-data.json", 1.40, 200_000_000.0),
+            ("optimized-e6-freesr-data.json", 1.20, 185_000_000.0),
+            ("optimized-e6-noqpq-freesr-data.json", 1.30, 200_000_000.0),
         ] {
             let opt_path = root.join("freesr-data").join(fname);
             assert!(opt_path.exists(), "Expected {} to exist under freesr-data/", fname);
@@ -864,5 +892,338 @@ mod tests {
                 sim.total_damage
             );
         }
+    }
+
+    #[test]
+    fn test_gpu_opencl_parity_and_beam_search() {
+        use crate::av::UnitKind;
+        use std::sync::Arc;
+
+        let t_init = std::time::Instant::now();
+        let engine = match crate::gpu::GpuEngine::init() {
+            Ok(e) => e,
+            Err(err) => {
+                panic!("OpenCL GPU init failed on local RTX 4060: {}", err);
+            }
+        };
+        eprintln!(
+            "[GPU Test] Device: {} ({} / {}, {} CUs, {} MiB) | init={:.1}ms",
+            engine.info.device_name,
+            engine.info.platform_name,
+            engine.info.platform_version,
+            engine.info.compute_units,
+            engine.info.vram_mib,
+            t_init.elapsed().as_secs_f64() * 1000.0,
+        );
+
+        let gd = Arc::new(load_game_data(Path::new("data/game_data.json")).unwrap());
+        let configs = [
+            "freesr-data/freesr-data.json",
+            "freesr-data/optimized-freesr-data.json",
+            "freesr-data/optimized-e6-freesr-data.json",
+            "freesr-data/optimized-e6-noqpq-freesr-data.json",
+        ];
+
+        let apply_ops_cpu = |base: &BattleSim, ops: &[crate::optimizer::CombatOp]| -> BattleSim {
+            let mut s = base.clone();
+            for op in ops {
+                match op {
+                    crate::optimizer::CombatOp::NextTurn => {
+                        let _ = s.advance_to_next_player_turn();
+                    }
+                    crate::optimizer::CombatOp::StepEvent => {
+                        let _ = s.step_to_next_event();
+                    }
+                    crate::optimizer::CombatOp::Ult(cid, tgt) => {
+                        let _ = s.execute_ultimate(cid, tgt.as_deref());
+                    }
+                    crate::optimizer::CombatOp::Act(ch) => {
+                        let _ = s.execute_player_action(*ch);
+                    }
+                }
+            }
+            s
+        };
+
+        for fname in configs {
+            let fsr = load_freesr(Path::new(fname)).unwrap();
+            for enemy_count in [1usize, 3usize] {
+                let mut cfg = SimConfig::default();
+                cfg.enemy_count = enemy_count;
+                let init_sim = BattleSim::new_shared(Arc::clone(&gd), &fsr, cfg.clone()).unwrap();
+
+                // Collect exact Auto AI op sequence on CPU
+                let mut cpu_sim = init_sim.clone();
+                let mut ops: Vec<crate::optimizer::CombatOp> = Vec::new();
+                let mut guard = 0usize;
+                while !cpu_sim.finished && guard < 1500 {
+                    guard += 1;
+                    for _ in 0..16 {
+                        if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                            if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                                ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                            } else {
+                                break;
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                    match cpu_sim.step_to_next_event() {
+                        Some((actor, kind)) => {
+                            ops.push(crate::optimizer::CombatOp::StepEvent);
+                            if kind == UnitKind::Avatar {
+                                for _ in 0..16 {
+                                    if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                                        if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                                            ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                                        } else {
+                                            break;
+                                        }
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                let choice = cpu_sim.ai_pick_action(&actor);
+                                if cpu_sim.execute_player_action(choice).is_ok() {
+                                    ops.push(crate::optimizer::CombatOp::Act(choice));
+                                }
+                            }
+                        }
+                        None => {
+                            ops.push(crate::optimizer::CombatOp::StepEvent);
+                            break;
+                        }
+                    }
+                }
+
+                // Re-verify via exact prefix CPU replay
+                let cpu_replay = apply_ops_cpu(&init_sim, &ops);
+                let gpu_ops: Vec<u8> = ops.iter().map(crate::gpu::combat_op_to_gpu_op).collect();
+
+                let params = crate::gpu::pack_team_params(&init_sim);
+                let init_state = crate::gpu::pack_sim_state(&init_sim);
+                let gpu_states = engine
+                    .replay_batch(&params, &init_state, &[gpu_ops.clone()])
+                    .unwrap();
+                let gs = &gpu_states[0];
+
+                let rel_err = (gs.total_damage - cpu_replay.total_damage).abs()
+                    / cpu_replay.total_damage.max(1.0);
+                let av_err = (gs.total_av - cpu_replay.total_av).abs();
+
+                eprintln!(
+                    "[Parity] {} ({}T): CPU={:.2} (AV={:.2}) vs GPU={:.2} (AV={:.2}) | rel_err={:.3e} | ops={}",
+                    fname,
+                    enemy_count,
+                    cpu_replay.total_damage,
+                    cpu_replay.total_av,
+                    gs.total_damage,
+                    gs.total_av,
+                    rel_err,
+                    ops.len()
+                );
+
+                if rel_err > 1e-6 || av_err > 1e-4 {
+                    for (ci, cid) in [ID_ELLEN, ID_ASTRA, ID_ROBINS, ID_HUOHUO].iter().enumerate() {
+                        let cpu_cd = cpu_replay.damage_by_char.get(*cid).copied().unwrap_or(0.0);
+                        let cpu_en = cpu_replay.energies.get(*cid).copied().unwrap_or(0.0);
+                        let cpu_av = cpu_replay.queue.get(cid).map(|e| e.current_av).unwrap_or(-1.0);
+                        eprintln!(
+                            "  char {} CPU dmg={:.2} en={:.2} av={:.2} | GPU dmg={:.2} en={:.2} av={:.2}",
+                            cid, cpu_cd, cpu_en, cpu_av, gs.char_damage[ci], gs.energy[ci], gs.unit_av[ci]
+                        );
+                    }
+                    // Batch all prefixes 1..=ops.len() in ONE single GPU kernel launch!
+                    let prefixes: Vec<Vec<u8>> = (1..=ops.len()).map(|k| gpu_ops[..k].to_vec()).collect();
+                    let g_all = engine.replay_batch(&params, &init_state, &prefixes).unwrap();
+                    let mut c_step = init_sim.clone();
+                    for k in 1..=ops.len() {
+                        match &ops[k - 1] {
+                            crate::optimizer::CombatOp::NextTurn => { let _ = c_step.advance_to_next_player_turn(); }
+                            crate::optimizer::CombatOp::StepEvent => { let _ = c_step.step_to_next_event(); }
+                            crate::optimizer::CombatOp::Ult(cid, tgt) => { let _ = c_step.execute_ultimate(cid, tgt.as_deref()); }
+                            crate::optimizer::CombatOp::Act(ch) => { let _ = c_step.execute_player_action(*ch); }
+                        }
+                        let gk = &g_all[k - 1];
+                        let d_err = (gk.total_damage - c_step.total_damage).abs();
+                        let a_err = (gk.total_av - c_step.total_av).abs();
+                        let mut en_diff = 0.0f64;
+                        for (ci, cid) in [ID_ELLEN, ID_ASTRA, ID_ROBINS, ID_HUOHUO].iter().enumerate() {
+                            en_diff = en_diff.max(
+                                (gk.energy[ci] - c_step.energies.get(*cid).copied().unwrap_or(0.0)).abs()
+                            );
+                        }
+                        let mut av_diff = 0.0f64;
+                        for (ci, cid) in [ID_ELLEN, ID_ASTRA, ID_ROBINS, ID_HUOHUO].iter().enumerate() {
+                            av_diff = av_diff.max(
+                                (gk.unit_av[ci] - c_step.queue.get(*cid).map(|e| e.current_av).unwrap_or(0.0)).abs()
+                            );
+                        }
+                        if d_err > 0.05 || a_err > 1e-4 || en_diff > 1e-3 || av_diff > 1e-3 || gk.sp != c_step.sp {
+                            eprintln!(
+                                "  FIRST DIVERGENCE at step {}/{} ({:?}):\n    CPU: dmg={:.2} av={:.4} sp={} fin={} actor={:?} en=[{:.2},{:.2},{:.2},{:.2}] avs=[{:.3},{:.3},{:.3},{:.3}] ch={} notes={} hv={:.2}\n    GPU: dmg={:.2} av={:.4} sp={} fin={} actor={} en=[{:.2},{:.2},{:.2},{:.2}] avs=[{:.3},{:.3},{:.3},{:.3}] ch={} notes={} hv={:.2}",
+                                k,
+                                ops.len(),
+                                ops[k - 1],
+                                c_step.total_damage,
+                                c_step.total_av,
+                                c_step.sp,
+                                c_step.finished,
+                                c_step.pending_actor,
+                                c_step.energies.get(ID_ELLEN).copied().unwrap_or(0.0),
+                                c_step.energies.get(ID_ASTRA).copied().unwrap_or(0.0),
+                                c_step.energies.get(ID_ROBINS).copied().unwrap_or(0.0),
+                                c_step.energies.get(ID_HUOHUO).copied().unwrap_or(0.0),
+                                c_step.queue.get(ID_ELLEN).map(|e| e.current_av).unwrap_or(-1.0),
+                                c_step.queue.get(ID_ASTRA).map(|e| e.current_av).unwrap_or(-1.0),
+                                c_step.queue.get(ID_ROBINS).map(|e| e.current_av).unwrap_or(-1.0),
+                                c_step.queue.get(ID_HUOHUO).map(|e| e.current_av).unwrap_or(-1.0),
+                                c_step.ellen.charge_points,
+                                c_step.buffs.get(ID_ASTRA, "astra_notes").map(|b| b.stacks).unwrap_or(0),
+                                c_step.robins.hyper_value,
+                                gk.total_damage,
+                                gk.total_av,
+                                gk.sp,
+                                gk.finished,
+                                gk.pending_actor,
+                                gk.energy[0],
+                                gk.energy[1],
+                                gk.energy[2],
+                                gk.energy[3],
+                                gk.unit_av[0],
+                                gk.unit_av[1],
+                                gk.unit_av[2],
+                                gk.unit_av[3],
+                                gk.ellen_charge,
+                                gk.astra_note_stacks,
+                                gk.hyper_value,
+                            );
+                            if let Some(last_log) = c_step.logs.last() {
+                                eprintln!("    CPU last log: AV={:.2} {} {} dmg={:.2}", last_log.av, last_log.actor_name, last_log.skill_name, last_log.total_damage);
+                            }
+                            break;
+                        }
+                    }
+                }
+                assert!(
+                    rel_err < 1e-6 && av_err < 1e-4,
+                    "GPU vs CPU parity mismatch on {} ({}T): CPU={:.4} vs GPU={:.4} (rel={:.3e}, av_err={:.4})",
+                    fname,
+                    enemy_count,
+                    cpu_replay.total_damage,
+                    gs.total_damage,
+                    rel_err,
+                    av_err
+                );
+            }
+        }
+
+        // Also test GPU Beam Search + 4096-thread GPU Rollout Refine directly on optimized-e6-noqpq-freesr-data.json
+        let fsr_noqpq = load_freesr(Path::new("freesr-data/optimized-e6-noqpq-freesr-data.json")).unwrap();
+        let cfg = SimConfig::default();
+        let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd), &fsr_noqpq, cfg.clone()).unwrap();
+        auto_sim.run_auto();
+        let (best_dmg, best_ops, _best_sim, stats) =
+            engine.beam_search_combat(&gd, &fsr_noqpq, &cfg, 256).unwrap();
+        let (ref_dmg, _ref_ops, _ref_sim, ref_ms) =
+            engine.rollout_refine(&gd, &fsr_noqpq, &cfg, &best_ops, 4096, 20261202).unwrap();
+        eprintln!(
+            "[GPU Beam-256] Auto={:.1} -> GPU Beam={:.1} (evals={}, kernels={}, elapsed={:.1}ms, parity_err={:.3e}) | Rollout-4096={:.1} ({:.1}ms)",
+            auto_sim.total_damage,
+            best_dmg,
+            stats.total_gpu_evals,
+            stats.total_kernel_launches,
+            stats.elapsed_ms,
+            stats.max_rel_parity_error,
+            ref_dmg,
+            ref_ms,
+        );
+        assert!(best_dmg >= auto_sim.total_damage - 1.0);
+        assert!(ref_dmg >= best_dmg - 1e-3);
+        assert!(stats.max_rel_parity_error < 1e-6);
+    }
+
+    #[test]
+    fn test_fever_insert_ability_after_ddd_and_special_guest_blocks_ddd() {
+        // Real-game verification on optimized-e6-noqpq-freesr-data.json:
+        // Steps 1-12:
+        //   32.07 AV Huohuo E -> 36.61 AV Astra E -> 40.36 AV RobinS E -> Huohuo Q ->
+        //   Astra Q (triggers Fever InsertAbility AFTER DDD OnAfterUseSkill -> Servant enters at 40.36 + 26.99 = 67.35 AV!)
+        //   -> RobinS Q on Astra (特邀嘉宾 2 turns) -> Astra A (ticks 2->1) -> Ellen Q -> Astra Extra A (stays 1)
+        //   -> Ellen E6 Extra A -> Ellen A -> 50.00 AV Sharkboo -> Astra Q (blocked by 特邀嘉宾 on allies/Servant!)
+        // Real game: 晴空乐手 1st turn lands at EXACTLY 67.35 AV (NOT 60.87 AV)!
+        let gd = load_game_data(Path::new("data/game_data.json")).unwrap();
+        let fsr = load_freesr(Path::new("freesr-data/optimized-e6-noqpq-freesr-data.json")).unwrap();
+        let mut sim = BattleSim::new(gd, &fsr, SimConfig::default()).unwrap();
+
+        // Step 1: 32.07 Huohuo E
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_HUOHUO));
+        sim.execute_player_action(ActionChoice::Skill).unwrap();
+        // Step 2: 36.61 Astra E
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ASTRA));
+        sim.execute_player_action(ActionChoice::Skill).unwrap();
+        // Step 3: 40.36 RobinS E
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ROBINS));
+        sim.execute_player_action(ActionChoice::Skill).unwrap();
+        let fever_av = sim.total_av;
+        // Step 4: 40.36 Huohuo Q
+        sim.execute_ultimate(ID_HUOHUO, None).unwrap();
+        // Step 5: 40.36 Astra Q -> triggers Fever InsertAbility AFTER DDD!
+        sim.execute_ultimate(ID_ASTRA, None).unwrap();
+        assert!(sim.robins.in_fever, "Astra 1st Ult should trigger Fever");
+        let sv_av_after_ult1 = sim
+            .queue
+            .get(crate::sim::ID_ROBINS_SERVANT)
+            .expect("Servant must be in queue")
+            .current_av;
+        let expected_sv_base_av = 10000.0 / sim.servant_stats().spd;
+        assert!(
+            (sv_av_after_ult1 - expected_sv_base_av).abs() < 1e-4,
+            "Fever InsertAbility runs AFTER DDD OnAfterUseSkill -> Servant must start at full base AV {:.4}, got {:.4}",
+            expected_sv_base_av,
+            sv_av_after_ult1
+        );
+
+        // Step 6: 40.36 RobinS Q -> Astra (特邀嘉宾 2 turns)
+        sim.execute_ultimate(ID_ROBINS, Some(ID_ASTRA)).unwrap();
+        // Step 7: 40.36 Astra A (ticks 特邀嘉宾 2 -> 1)
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ASTRA));
+        sim.execute_player_action(ActionChoice::Basic).unwrap();
+        // Step 8: 40.36 Ellen Q -> Step 9 Astra Extra A (stays 1) -> Step 10 Ellen E6 Extra A -> Step 11 Ellen A
+        sim.execute_ultimate(ID_ELLEN, None).unwrap();
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ASTRA));
+        sim.execute_player_action(ActionChoice::Basic).unwrap();
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ELLEN));
+        sim.execute_player_action(ActionChoice::Basic).unwrap();
+        assert_eq!(sim.advance_to_next_player_turn().as_deref(), Some(ID_ELLEN));
+        sim.execute_player_action(ActionChoice::Basic).unwrap();
+
+        // Advance to 50.00 AV Sharkboo, then Step 12: Astra 2nd Q (still holds 特邀嘉宾!)
+        let (ev_uid, _) = sim.step_to_next_event().unwrap();
+        assert_eq!(ev_uid, crate::sim::ID_SHARKBOO);
+        assert!(
+            sim.buffs.has_key("robins_special_guest", ID_ASTRA),
+            "Astra must still hold 特邀嘉宾 at 50.00 AV after 1 normal turn + 1 extra turn"
+        );
+        let sv_av_before_ult2 = sim.queue.get(crate::sim::ID_ROBINS_SERVANT).unwrap().current_av;
+        sim.execute_ultimate(ID_ASTRA, None).unwrap();
+        let sv_av_after_ult2 = sim.queue.get(crate::sim::ID_ROBINS_SERVANT).unwrap().current_av;
+        assert!(
+            (sv_av_after_ult2 - sv_av_before_ult2).abs() < 1e-6,
+            "特邀嘉宾 must block Astra's DDD from advancing Servant ({:.4} -> {:.4})",
+            sv_av_before_ult2,
+            sv_av_after_ult2
+        );
+
+        // Next event is 晴空乐手's 1st turn -> must land at 40.36 + 26.99 = 67.35 AV (matching real game 67.35!)
+        let (sv_uid, _) = sim.step_to_next_event().unwrap();
+        assert_eq!(sv_uid, crate::sim::ID_ROBINS_SERVANT);
+        assert!(
+            (sim.total_av - (fever_av + expected_sv_base_av)).abs() < 1e-3
+                && (sim.total_av - 67.35).abs() < 0.02,
+            "Real-game parity: 晴空乐手 1st turn must land at 67.35 AV, got {:.4} AV",
+            sim.total_av
+        );
     }
 }

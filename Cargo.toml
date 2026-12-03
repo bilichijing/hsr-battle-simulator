@@ -2,7 +2,7 @@
 name = "hsr-battle-simulator"
 version = "0.1.0"
 edition = "2021"
-description = "Honkai: Star Rail 4.7.53 Battle Simulator (Rust Core + JS Frontend + Python Data Tools)"
+description = "Honkai: Star Rail 4.7.54 Battle Simulator (Rust Core + OpenCL GPU Beam Search + JS Frontend + Python Data Tools)"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

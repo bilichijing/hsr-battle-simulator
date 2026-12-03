@@ -94,6 +94,10 @@ pub struct OptimizerOptions {
     pub allow_quantum_ellen: bool,
     /// Include Quid Pro Quo (21021 等价交换) in Huohuo's lightcone candidate pool.
     pub allow_qpq: bool,
+    /// Accelerate combat Beam Search & Rollout Refinement on local OpenCL GPU (e.g. RTX 4060).
+    pub use_gpu: bool,
+    /// Number of parallel GPU rollouts for final rotation refinement when `use_gpu` is true.
+    pub gpu_rollouts: usize,
 }
 
 impl Default for OptimizerOptions {
@@ -101,8 +105,31 @@ impl Default for OptimizerOptions {
         Self {
             allow_quantum_ellen: true,
             allow_qpq: true,
+            use_gpu: false,
+            gpu_rollouts: 8192,
         }
     }
+}
+
+/// Dispatch combat Beam Search to local OpenCL GPU when `use_gpu` is true (with automatic CPU fallback).
+pub fn beam_search_combat_auto(
+    gd: &std::sync::Arc<GameData>,
+    fsr: &FreesrRoot,
+    cfg: &SimConfig,
+    beam_width: usize,
+    use_gpu: bool,
+) -> (f64, Vec<CombatOp>, BattleSim) {
+    if use_gpu {
+        match crate::gpu::global_gpu_engine()
+            .and_then(|eng| eng.beam_search_combat(gd, fsr, cfg, beam_width))
+        {
+            Ok((dmg, ops, sim, _stats)) => return (dmg, ops, sim),
+            Err(e) => {
+                eprintln!("[GPU fallback -> CPU] {}", e);
+            }
+        }
+    }
+    beam_search_combat(gd, fsr, cfg, beam_width)
 }
 
 fn forbidden_sub_for(slot: u32, main_id: u32) -> Option<u32> {
@@ -2277,6 +2304,18 @@ pub fn run_full_optimization_with_options(
         BUDGET_ELLEN, BUDGET_ASTRA, BUDGET_ROBINS, BUDGET_HUOHUO
     );
     println!("=========================================================================");
+    if opts.use_gpu {
+        match crate::gpu::global_gpu_engine() {
+            Ok(eng) => println!(
+                "GPU Backend: {} ({} | {} CUs | {} MiB VRAM | fp64 OpenCL 3.0)",
+                eng.info.device_name,
+                eng.info.platform_version,
+                eng.info.compute_units,
+                eng.info.vram_mib,
+            ),
+            Err(e) => println!("GPU Backend unavailable ({}), falling back to CPU", e),
+        }
+    }
 
     // Fast trimmed Arc<GameData> & stripped team FreesrRoot for zero-allocation hot search loops!
     let fast_gd = std::sync::Arc::new(trim_game_data(gd));
@@ -2293,7 +2332,9 @@ pub fn run_full_optimization_with_options(
     let mut base_pol = AiPolicy::default();
     let baseline_pol = optimize_policy(&fast_gd, &fast_base_fsr, base_cfg, &mut base_qpq, &mut base_pol);
 
-    let (baseline_beam, _, _) = beam_search_combat(&fast_gd, &fast_base_fsr, base_cfg, beam_width.min(48));
+    let base_w = if opts.use_gpu { beam_width.min(256) } else { beam_width.min(48) };
+    let (baseline_beam, _, _) =
+        beam_search_combat_auto(&fast_gd, &fast_base_fsr, base_cfg, base_w, opts.use_gpu);
     println!(
         "[Stage 0 - Original freesr-data.json (at Ellen E{})]\n  Default AI : {:>13.1}\n  Tuned AI   : {:>13.1} (+{:.2}%)\n  Beam Search: {:>13.1} (+{:.2}%)",
         ellen_rank,
@@ -2358,7 +2399,8 @@ pub fn run_full_optimization_with_options(
     for (name, auto_sc, team) in &unique_candidates {
         let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, team);
         let cfg = config_from_team(base_cfg, team);
-        let (b_dmg, b_ops, b_sim) = beam_search_combat(&fast_gd, &fsr, &cfg, beam_width);
+        let (b_dmg, b_ops, b_sim) =
+            beam_search_combat_auto(&fast_gd, &fsr, &cfg, beam_width, opts.use_gpu);
         println!(
             "  {:<28} | Auto {:>13.1} -> Beam {:>13.1} (+{:.2}% vs baseline)",
             name,
@@ -2476,18 +2518,20 @@ pub fn run_full_optimization_with_options(
         }
     }
 
+    let screen_w = if opts.use_gpu { beam_width.min(128).max(64) } else { 24 };
     let mut screened: Vec<(f64, TeamLoadout)> = Vec::new();
     for cand in local_cands {
         let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
         let cfg = config_from_team(base_cfg, &cand);
-        let (sc, _, _) = beam_search_combat(&fast_gd, &fsr, &cfg, 24);
+        let (sc, _, _) = beam_search_combat_auto(&fast_gd, &fsr, &cfg, screen_w, opts.use_gpu);
         screened.push((sc, cand));
     }
     screened.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     for (_, cand) in screened.into_iter().take(8) {
         let fsr = apply_loadout_to_freesr(&fast_gd, &fast_base_fsr, &cand);
         let cfg = config_from_team(base_cfg, &cand);
-        let (sc, ops, sim) = beam_search_combat(&fast_gd, &fsr, &cfg, beam_width);
+        let (sc, ops, sim) =
+            beam_search_combat_auto(&fast_gd, &fsr, &cfg, beam_width, opts.use_gpu);
         if sc > refined_beam_dmg {
             refined_beam_dmg = sc;
             refined_team = cand;
@@ -2506,12 +2550,40 @@ pub fn run_full_optimization_with_options(
         &mut refined_team.policy,
     );
     let final_cfg = config_from_team(base_cfg, &refined_team);
-    let wide_w = (beam_width * 2).min(128);
-    let (wide_dmg, wide_ops, wide_sim) = beam_search_combat(&fast_gd, &strip_freesr_to_team(&final_fsr), &final_cfg, wide_w);
+    let final_fast_fsr = strip_freesr_to_team(&final_fsr);
+    let wide_w = if opts.use_gpu {
+        (beam_width * 2).max(1024).min(4096)
+    } else {
+        (beam_width * 2).min(128)
+    };
+    let (wide_dmg, wide_ops, wide_sim) =
+        beam_search_combat_auto(&fast_gd, &final_fast_fsr, &final_cfg, wide_w, opts.use_gpu);
     if wide_dmg >= refined_beam_dmg {
         refined_beam_dmg = wide_dmg;
         refined_ops = wide_ops;
         refined_sim = Some(wide_sim);
+    }
+    if opts.use_gpu && opts.gpu_rollouts > 0 {
+        if let Ok(eng) = crate::gpu::global_gpu_engine() {
+            if let Ok((rdmg, rops, rsim, rms)) = eng.rollout_refine(
+                &fast_gd,
+                &final_fast_fsr,
+                &final_cfg,
+                &refined_ops,
+                opts.gpu_rollouts,
+                20261202,
+            ) {
+                println!(
+                    "  [GPU Rollout Refine x{}] {:.1} -> {:.1} ({:.1} ms)",
+                    opts.gpu_rollouts, refined_beam_dmg, rdmg, rms
+                );
+                if rdmg > refined_beam_dmg {
+                    refined_beam_dmg = rdmg;
+                    refined_ops = rops;
+                    refined_sim = Some(rsim);
+                }
+            }
+        }
     }
 
     // Independently replay `refined_ops` on FULL gd & FULL final_fsr to prove 100% exact reproducibility!
@@ -2531,7 +2603,9 @@ pub fn run_full_optimization_with_options(
     let mut sim3_auto = BattleSim::new(gd.clone(), &final_fsr, cfg3.clone()).unwrap();
     sim3_auto.run_auto();
     let best_3t_auto = sim3_auto.total_damage;
-    let (best_3t_beam, _, _) = beam_search_combat(&fast_gd, &strip_freesr_to_team(&final_fsr), &cfg3, 48);
+    let w3 = if opts.use_gpu { beam_width.min(512).max(256) } else { 48 };
+    let (best_3t_beam, _, _) =
+        beam_search_combat_auto(&fast_gd, &final_fast_fsr, &cfg3, w3, opts.use_gpu);
 
     // Print full winning report
     println!("\n=========================================================================");

@@ -896,8 +896,11 @@ impl BattleSim {
             if self.robins.servant_alive && self.robins.in_fever {
                 targets.push(ID_ROBINS_SERVANT.to_string());
             }
+            let mut team_adv = false;
             for tid in &targets {
-                self.apply_action_advance(cid, tid, adv);
+                if self.apply_action_advance(cid, tid, adv) && tid != cid {
+                    team_adv = true;
+                }
             }
             self.buffs.upsert(Buff {
                 key: "lc_23067_echo".to_string(),
@@ -912,11 +915,19 @@ impl BattleSim {
                 is_positive: true,
                 skip_next_end_tick: false,
             });
-            log.notes.push(format!(
-                "闪亮如她：全队拉条{:.0}%，全队暴伤+{:.0}%",
-                adv * 100.0,
-                b.lightcone_params.get(2).copied().unwrap_or(0.40) * 100.0
-            ));
+            if team_adv {
+                log.notes.push(format!(
+                    "闪亮如她：全队拉条{:.0}%，全队暴伤+{:.0}%",
+                    adv * 100.0,
+                    b.lightcone_params.get(2).copied().unwrap_or(0.40) * 100.0
+                ));
+            } else {
+                log.notes.push(format!(
+                    "闪亮如她：受【特邀嘉宾】限制仅自身拉条{:.0}%，全队暴伤+{:.0}%",
+                    adv * 100.0,
+                    b.lightcone_params.get(2).copied().unwrap_or(0.40) * 100.0
+                ));
+            }
         }
 
         // LC 21018 (舞！舞！舞！): After Ult -> AllLightTeam Action Advance (16%..24%)
@@ -926,10 +937,20 @@ impl BattleSim {
             if self.robins.servant_alive && self.robins.in_fever {
                 targets.push(ID_ROBINS_SERVANT.to_string());
             }
+            let mut team_adv = false;
             for tid in &targets {
-                self.apply_action_advance(cid, tid, adv);
+                if self.apply_action_advance(cid, tid, adv) && tid != cid {
+                    team_adv = true;
+                }
             }
-            log.notes.push(format!("舞！舞！舞！：我方全体行动提前{:.0}%", adv * 100.0));
+            if team_adv {
+                log.notes.push(format!("舞！舞！舞！：我方全体行动提前{:.0}%", adv * 100.0));
+            } else {
+                log.notes.push(format!(
+                    "舞！舞！舞！：受【特邀嘉宾】限制，仅自身行动提前{:.0}%（队友/晴空乐手未拉条）",
+                    adv * 100.0
+                ));
+            }
         }
 
         // LC 21007 (同一种心情): On Skill cast -> All party members restore 2..4*(1+ERR) energy
@@ -1156,6 +1177,11 @@ impl BattleSim {
             self.robins.currently_using_skill = None;
         }
         self.refresh_dynamic_buffs();
+        // Official HSR InsertAbility timing (`Servant_RobinSServant_00_Skill02_2_InsertAbility_Phase01`
+        // -> `Avatar_RobinS_00_Fever_Phase01`): executes AFTER `OnAfterUseSkill` (e.g., DDD 21018 / 23067 /
+        // Eagle 110 / Relic 127) finishes! Thus a DDD Ult that pushes hyper_value >= 12 does NOT advance
+        // the newly-unhidden 晴空乐手 (real-game verified: 40.36 + 26.99 = 67.35 AV, NOT 60.87 AV!).
+        self.robins_check_hyper_thresholds(log);
     }
 
     /// Post-attack LC triggers: LC 20012 (轮契), LC 21004 (记忆中的模样), LC 21048 (梦的蒙太奇).

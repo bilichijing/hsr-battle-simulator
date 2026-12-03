@@ -399,9 +399,16 @@ impl BattleSim {
     }
 
     /// Compute full live stats for RobinS's memosprite 「晴空乐手」.
-    /// Official HSR Memosprite rule:
-    /// - Inherits 70% of RobinS out-of-combat MaxHP as Base HP, 180% of RobinS out-of-combat SPD as Base SPD.
-    /// - Inherits RobinS's crit_rate / crit_dmg / elem_dmg / dmg_bonus / res_pen / def_ignore (plus servant-specific buffs).
+    /// Official HSR Memosprite Stat Inheritance rule (verified in-game: RobinS 205 -> 晴空乐手 370):
+    /// - Base stats inherit Summoner's BASE stats (character + lightcone white values) scaled by inherit ratio:
+    ///     hp_base  = rb.base_stats.hp_base  * hp_inherit (70%)
+    ///     spd_base = rb.base_stats.spd_base * spd_inherit (95 * 180% = 171.0)
+    ///     atk_base = rb.base_stats.atk_base
+    ///     def_base = rb.base_stats.def_base
+    /// - Out-of-combat panel bonuses (relics, traces, static LC passives) are inherited separately:
+    ///     % bonuses apply to Servant's own base stat; flat bonuses are scaled by inherit ratio.
+    ///   Thus out-of-combat Servant SPD == rb.ooc.spd * 1.80, and in-combat %SPD / %HP buffs
+    ///   (翁法罗斯 +8%, 藿藿 E1 +12%, E4, 救世主 4pc +24% HP) multiply ONLY Servant's base stats!
     pub fn servant_stats(&self) -> FinalStats {
         let rb = self.build(ID_ROBINS);
         let r_ch = self.gd().characters.get(ID_ROBINS).unwrap();
@@ -409,19 +416,26 @@ impl BattleSim {
         let hp_inherit = p_talent.first().copied().unwrap_or(0.70);
         let spd_inherit = p_talent.get(1).copied().unwrap_or(1.80);
 
-        let r_ooc = &rb.out_of_combat_panel;
         let base = BaseStats {
-            hp_base: r_ooc.hp * hp_inherit,
-            atk_base: r_ooc.atk,
-            def_base: r_ooc.defense,
-            spd_base: r_ooc.spd * spd_inherit,
+            hp_base: rb.base_stats.hp_base * hp_inherit,
+            atk_base: rb.base_stats.atk_base,
+            def_base: rb.base_stats.def_base,
+            spd_base: rb.base_stats.spd_base * spd_inherit,
             crit_rate: rb.base_stats.crit_rate,
             crit_dmg: rb.base_stats.crit_dmg,
             energy_max: 0.0,
             aggro: 100.0,
         };
         let mut bonus = StatBonus::default();
-        // Inherit non-HP/SPD/ATK/DEF offensive panel stats from RobinS
+        // Inherit out-of-combat panel bonuses (percent stats apply to Servant's base; flat HP/SPD scale by inherit ratio)
+        bonus.hp_pct = rb.panel_bonus.hp_pct;
+        bonus.hp_flat = rb.panel_bonus.hp_flat * hp_inherit;
+        bonus.atk_pct = rb.panel_bonus.atk_pct;
+        bonus.atk_flat = rb.panel_bonus.atk_flat;
+        bonus.def_pct = rb.panel_bonus.def_pct;
+        bonus.def_flat = rb.panel_bonus.def_flat;
+        bonus.spd_pct = rb.panel_bonus.spd_pct;
+        bonus.spd_flat = rb.panel_bonus.spd_flat * spd_inherit;
         bonus.crit_rate = rb.panel_bonus.crit_rate;
         bonus.crit_dmg = rb.panel_bonus.crit_dmg;
         bonus.elem_dmg = rb.panel_bonus.elem_dmg.clone();
@@ -952,9 +966,11 @@ impl BattleSim {
             self.gear_on_after_attack(_attacker_id, skill_type, log);
         }
 
-        // 4. Refresh dynamic stats & check Fever entry (existing 【偏离和弦】 snapshots stay untouched)
+        // 4. Refresh dynamic stats (existing 【偏离和弦】 snapshots stay untouched).
+        // NOTE: Fever entry (`robins_check_hyper_thresholds`) runs as an `InsertAbility` AFTER
+        // `gear_on_after_skill` (`OnAfterUseSkill` e.g. DDD 21018 / Eagle 110 / Relic 127),
+        // matching real-HSR `Servant_RobinSServant_00_Skill02_2_InsertAbility_Phase01`!
         self.refresh_dynamic_buffs();
-        self.robins_check_hyper_thresholds(log);
     }
 
     /// Unified heal event (triggered by Huohuo Skill / Huohuo 禳命 / RobinS Skill):

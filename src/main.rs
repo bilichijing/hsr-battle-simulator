@@ -1,14 +1,17 @@
 use hsr_battle_simulator::data::{load_freesr, load_game_data};
+use hsr_battle_simulator::gpu::global_gpu_engine;
 use hsr_battle_simulator::optimizer::{
-    config_from_team, replay_ops, run_full_optimization_with_options, OptimizationSummary,
-    OptimizerOptions,
+    beam_search_combat, config_from_team, replay_ops, run_full_optimization_with_options,
+    OptimizationSummary, OptimizerOptions,
 };
 use hsr_battle_simulator::server::run_server;
 use hsr_battle_simulator::sim::BattleSim;
-use hsr_battle_simulator::types::SimConfig;
+use hsr_battle_simulator::types::{QpqMode, SimConfig};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
 
 fn project_root() -> PathBuf {
     let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -177,6 +180,7 @@ fn main() {
             let mut opts = OptimizerOptions::default();
             let mut fsr_opt = fsr.clone();
             let mut beam_width: usize = 64;
+            let mut beam_explicit = false;
             let mut out_freesr: Option<String> = None;
             let mut out_summary: Option<String> = None;
             let mut i = 2;
@@ -196,6 +200,15 @@ fn main() {
                     }
                     "--beam" if i + 1 < args.len() => {
                         beam_width = args[i + 1].parse().unwrap_or(64);
+                        beam_explicit = true;
+                        i += 2;
+                    }
+                    "--gpu" => {
+                        opts.use_gpu = true;
+                        i += 1;
+                    }
+                    "--rollouts" if i + 1 < args.len() => {
+                        opts.gpu_rollouts = args[i + 1].parse().unwrap_or(8192);
                         i += 2;
                     }
                     "--rank" if i + 1 < args.len() => {
@@ -230,6 +243,9 @@ fn main() {
                     }
                     _ => i += 1,
                 }
+            }
+            if opts.use_gpu && !beam_explicit {
+                beam_width = 512;
             }
             let _ = run_full_optimization_with_options(
                 &gd,
@@ -311,8 +327,327 @@ fn main() {
                 }
             }
         }
+        "gpu-beam" => {
+            let mut cfg = SimConfig::default();
+            let mut beam_width: usize = 2048;
+            let mut num_rollouts: usize = 16384;
+            let mut out_report: Option<String> = None;
+            let mut out_ops: Option<String> = None;
+            let mut show_timeline = true;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--max-av" if i + 1 < args.len() => {
+                        cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
+                        i += 2;
+                    }
+                    "--enemies" if i + 1 < args.len() => {
+                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
+                        i += 2;
+                    }
+                    "--beam" if i + 1 < args.len() => {
+                        beam_width = args[i + 1].parse().unwrap_or(2048);
+                        i += 2;
+                    }
+                    "--rollouts" if i + 1 < args.len() => {
+                        num_rollouts = args[i + 1].parse().unwrap_or(16384);
+                        i += 2;
+                    }
+                    "--rank" if i + 1 < args.len() => {
+                        if let Some((cid, rk)) = args[i + 1].split_once(':') {
+                            if let Ok(r) = rk.parse::<u32>() {
+                                cfg.rank_overrides.insert(cid.to_string(), r.min(6));
+                            }
+                        }
+                        i += 2;
+                    }
+                    "--qpq" if i + 1 < args.len() => {
+                        cfg.qpq_mode = match args[i + 1].as_str() {
+                            "0" => QpqMode::PriorityList(vec!["1514".into(), "1515".into(), "1512".into()]),
+                            "1" => QpqMode::PriorityList(vec!["1515".into(), "1514".into(), "1512".into()]),
+                            "2" => QpqMode::PriorityList(vec!["1512".into(), "1514".into(), "1515".into()]),
+                            "3" => QpqMode::LowestEnergyRatio,
+                            _ => QpqMode::default(),
+                        };
+                        i += 2;
+                    }
+                    "--out-report" if i + 1 < args.len() => {
+                        out_report = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    "--out-ops" if i + 1 < args.len() => {
+                        out_ops = Some(args[i + 1].clone());
+                        i += 2;
+                    }
+                    "--no-timeline" => {
+                        show_timeline = false;
+                        i += 1;
+                    }
+                    "--freesr" if i + 1 < args.len() => {
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+
+            let t_init = Instant::now();
+            let engine = global_gpu_engine().unwrap_or_else(|e| {
+                eprintln!("GPU init error: {}", e);
+                std::process::exit(1);
+            });
+            let init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
+
+            let gd_arc = Arc::new(gd);
+            let mut auto_sim =
+                BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
+            auto_sim.run_auto();
+
+            let (mut best_dmg, mut best_ops, mut best_sim, stats) = engine
+                .beam_search_combat(&gd_arc, &fsr, &cfg, beam_width)
+                .unwrap_or_else(|e| {
+                    eprintln!("GPU beam search error: {}", e);
+                    std::process::exit(1);
+                });
+
+            let mut rollout_ms = 0.0;
+            let mut rollout_gain = 0.0;
+            if num_rollouts > 0 {
+                match engine.rollout_refine(&gd_arc, &fsr, &cfg, &best_ops, num_rollouts, 20261202) {
+                    Ok((rdmg, rops, rsim, rms)) => {
+                        rollout_ms = rms;
+                        if rdmg > best_dmg {
+                            rollout_gain = rdmg - best_dmg;
+                            best_dmg = rdmg;
+                            best_ops = rops;
+                            best_sim = rsim;
+                        }
+                    }
+                    Err(e) => eprintln!("GPU rollout warning: {}", e),
+                }
+            }
+
+            let evals_per_sec = if stats.elapsed_ms > 0.0 {
+                (stats.total_gpu_evals as f64) / (stats.elapsed_ms / 1000.0)
+            } else {
+                0.0
+            };
+
+            println!("=========================================================================");
+            println!(
+                "GPU Rotation Search | {} ({} CUs, {} MiB VRAM | OpenCL init {:.0} ms)",
+                engine.info.device_name,
+                engine.info.compute_units,
+                engine.info.vram_mib,
+                init_ms
+            );
+            println!(
+                "Config: {:?} | {:.0} AV | {} Target(s) | Beam={} | Rollouts={}",
+                freesr_path, cfg.max_av, cfg.enemy_count, beam_width, num_rollouts
+            );
+            println!("=========================================================================");
+            println!("  Default Auto AI    : {:>14.1}", auto_sim.total_damage);
+            println!(
+                "  GPU Beam Search    : {:>14.1} (+{:.2}% vs Auto | {:.1} ms | {} evals | {:.0} evals/s)",
+                stats.best_cpu_verified_damage,
+                (stats.best_cpu_verified_damage / auto_sim.total_damage - 1.0) * 100.0,
+                stats.elapsed_ms,
+                stats.total_gpu_evals,
+                evals_per_sec
+            );
+            if num_rollouts > 0 {
+                println!(
+                    "  + GPU Rollout x{:<5}: {:>14.1} (+{:.1} gain | {:.1} ms)",
+                    num_rollouts, best_dmg, rollout_gain, rollout_ms
+                );
+            }
+            println!(
+                "  CPU-Verified Parity: max_rel_err = {:.3e} (Top-{} candidates verified)",
+                stats.max_rel_parity_error, stats.verified_top_candidates
+            );
+            println!("  DPAV (Dmg / AV)    : {:>14.1}", best_dmg / cfg.max_av);
+            println!("-------------------------------------------------------------------------");
+
+            let rep = best_sim.build_report();
+            for c in &rep.characters {
+                let p = &c.out_of_combat_panel;
+                println!(
+                    "  {:<10} E{} {:<16} [ATK {:>6.1} | SPD {:>5.1} | CR {:>5.1}% | CD {:>5.1}% | ERR {:>4.1}%] -> {:>13.1} ({:>5.2}%)",
+                    c.name,
+                    c.rank,
+                    c.lightcone,
+                    p.atk,
+                    p.spd,
+                    p.crit_rate * 100.0,
+                    p.crit_dmg * 100.0,
+                    p.energy_regen * 100.0,
+                    c.total_damage,
+                    c.damage_share * 100.0
+                );
+            }
+
+            if show_timeline {
+                println!("-------------------------------------------------------------------------");
+                println!("CPU-Verified Optimal Timeline ({} events):", rep.logs.len());
+                for (idx, l) in rep.logs.iter().enumerate() {
+                    let note = if l.notes.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" | {}", l.notes.join("; "))
+                    };
+                    println!(
+                        "  {:>2}. [{:>6.2} AV] {:<10} {:<24} SP:{}>{} E:{:>5.1}/{:<5.0} Dmg:{:>11.1}{}",
+                        idx + 1,
+                        l.av,
+                        l.actor_name,
+                        l.skill_name,
+                        l.sp_before,
+                        l.sp_after,
+                        l.energy_after,
+                        l.energy_max,
+                        l.total_damage,
+                        note
+                    );
+                }
+            }
+
+            if let Some(p) = out_report {
+                fs::write(&p, serde_json::to_string_pretty(&rep).unwrap())
+                    .expect("Failed to write report JSON");
+                println!("\nSaved full CPU-verified SimReport to {}", p);
+            }
+            if let Some(p) = out_ops {
+                fs::write(&p, serde_json::to_string_pretty(&best_ops).unwrap())
+                    .expect("Failed to write ops JSON");
+                println!("Saved CombatOp sequence ({} ops) to {}", best_ops.len(), p);
+            }
+        }
+        "gpu-bench" => {
+            let mut cfg = SimConfig::default();
+            let mut cpu_beam: usize = 64;
+            let mut gpu_beams: Vec<usize> = vec![256, 1024, 2048, 4096];
+            let mut num_rollouts: usize = 16384;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--enemies" if i + 1 < args.len() => {
+                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
+                        i += 2;
+                    }
+                    "--cpu-beam" if i + 1 < args.len() => {
+                        cpu_beam = args[i + 1].parse().unwrap_or(64);
+                        i += 2;
+                    }
+                    "--gpu-beams" if i + 1 < args.len() => {
+                        let parsed: Vec<usize> = args[i + 1]
+                            .split(',')
+                            .filter_map(|s| s.trim().parse::<usize>().ok())
+                            .collect();
+                        if !parsed.is_empty() {
+                            gpu_beams = parsed;
+                        }
+                        i += 2;
+                    }
+                    "--rollouts" if i + 1 < args.len() => {
+                        num_rollouts = args[i + 1].parse().unwrap_or(16384);
+                        i += 2;
+                    }
+                    "--freesr" if i + 1 < args.len() => {
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+
+            let t_init = Instant::now();
+            let engine = global_gpu_engine().unwrap_or_else(|e| {
+                eprintln!("GPU init error: {}", e);
+                std::process::exit(1);
+            });
+            let init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
+            let gd_arc = Arc::new(gd);
+
+            let mut auto_sim =
+                BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
+            auto_sim.run_auto();
+
+            println!("==========================================================================================");
+            println!(
+                "CPU vs GPU Rotation Search Benchmark | {} ({} CUs, {} MiB VRAM | OpenCL init {:.0} ms)",
+                engine.info.device_name,
+                engine.info.compute_units,
+                engine.info.vram_mib,
+                init_ms
+            );
+            println!(
+                "Config: {:?} | {} Target(s) | Auto AI Baseline: {:.1}",
+                freesr_path, cfg.enemy_count, auto_sim.total_damage
+            );
+            println!("==========================================================================================");
+            println!(
+                "{:<18} | {:>13} | {:>9} | {:>10} | {:>11} | {:>11} | {:>10}",
+                "Backend / Mode", "Verified Dmg", "vs Auto", "Elapsed", "GPU Evals", "Throughput", "Parity Err"
+            );
+            println!("------------------------------------------------------------------------------------------");
+
+            // CPU baseline benchmark
+            let t_cpu = Instant::now();
+            let (cpu_dmg, _, _) = beam_search_combat(&gd_arc, &fsr, &cfg, cpu_beam);
+            let cpu_ms = t_cpu.elapsed().as_secs_f64() * 1000.0;
+            println!(
+                "{:<18} | {:>13.1} | {:>+8.2}% | {:>8.1}ms | {:>11} | {:>11} | {:>10}",
+                format!("CPU Beam-{}", cpu_beam),
+                cpu_dmg,
+                (cpu_dmg / auto_sim.total_damage - 1.0) * 100.0,
+                cpu_ms,
+                "-",
+                "-",
+                "0.000e0"
+            );
+
+            // GPU benchmarks across widths
+            let mut best_overall_ops = Vec::new();
+            let mut best_overall_dmg = cpu_dmg;
+            for bw in gpu_beams {
+                let (gdmg, gops, _, st) = engine
+                    .beam_search_combat(&gd_arc, &fsr, &cfg, bw)
+                    .expect("gpu beam");
+                let eps = (st.total_gpu_evals as f64) / (st.elapsed_ms / 1000.0).max(1e-6);
+                println!(
+                    "{:<18} | {:>13.1} | {:>+8.2}% | {:>8.1}ms | {:>11} | {:>9.0}/s | {:>10.2e}",
+                    format!("GPU Beam-{}", bw),
+                    gdmg,
+                    (gdmg / auto_sim.total_damage - 1.0) * 100.0,
+                    st.elapsed_ms,
+                    st.total_gpu_evals,
+                    eps,
+                    st.max_rel_parity_error
+                );
+                if gdmg >= best_overall_dmg {
+                    best_overall_dmg = gdmg;
+                    best_overall_ops = gops;
+                }
+            }
+
+            if num_rollouts > 0 && !best_overall_ops.is_empty() {
+                let (rdmg, _, _, rms) = engine
+                    .rollout_refine(&gd_arc, &fsr, &cfg, &best_overall_ops, num_rollouts, 20261202)
+                    .expect("gpu rollout");
+                let bps = (num_rollouts as f64) / (rms / 1000.0).max(1e-6);
+                println!(
+                    "{:<18} | {:>13.1} | {:>+8.2}% | {:>8.1}ms | {:>11} | {:>7.0} b/s | {:>10}",
+                    format!("GPU Rollout-{}", num_rollouts),
+                    rdmg,
+                    (rdmg / auto_sim.total_damage - 1.0) * 100.0,
+                    rms,
+                    format!("{} battles", num_rollouts),
+                    bps,
+                    "CPU-replayed"
+                );
+            }
+            println!("==========================================================================================");
+        }
         _ => {
-            eprintln!("Usage: hsr-battle-simulator [sim | optimize [--beam 64] [--out-freesr path.json] [--out-summary path.json] | serve [--port 8765]]");
+            eprintln!("Usage: hsr-battle-simulator [sim | gpu-beam [--beam 2048] [--rollouts 16384] | gpu-bench | optimize [--gpu] [--beam 512] [--out-freesr path.json] [--out-summary path.json] | replay --summary path.json | serve [--port 8765]]");
         }
     }
 }

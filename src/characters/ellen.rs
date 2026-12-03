@@ -715,6 +715,7 @@ impl BattleSim {
 
         // Summon attack triggers Astra 切分音 (+1) and RobinS 气氛值 (+1; +2 extra if Ellen is 特邀嘉宾), NOT Ellen 邦布帮帮
         self.on_ally_attack_finished(&mut log, ID_ELLEN, SkillType::FollowUp, false, true, false);
+        self.robins_check_hyper_thresholds(&mut log);
         self.finalize_log(log);
     }
 }

@@ -16,14 +16,22 @@ description: >-
    - `BUDGET_* = 40`, `MAX_SINGLE_EFF_SUB = 20`, piece-aware packing in `build_legal_relics`, and pure `dead_pool_for_char` isolation.
 3. Ensure `seed_archetypes()` and Round 0 joint sweeps cover coupled energy/rope/LC combinations (e.g., Ellen `ERR` vs `ATK%` rope x Huohuo `21055`/`21021`/`21007`/`21000`/`20015` x QPQ presets).
 
-## 2. Execute Multi-Stage + Beam Search Optimization
+## 2. Execute Multi-Stage + Beam Search Optimization (CPU or OpenCL GPU)
 ```powershell
 cargo build --release --manifest-path D:\CODE\hsr-battle-simulator\Cargo.toml
 Set-Location D:\CODE\hsr-battle-simulator
-.\target\release\hsr-battle-simulator.exe optimize --beam 64 `
+
+# Full loadout + rotation optimization (recommended: --gpu on local RTX 4060 via OpenCL 3.0)
+.\target\release\hsr-battle-simulator.exe optimize --gpu --beam 512 --rollouts 16384 `
   --out-freesr D:\CODE\hsr-battle-simulator\freesr-data\optimized-freesr-data.json `
   --out-summary <scratch_dir>\opt_summary.json
+
+# Ultra-wide GPU rotation-only search on an existing freesr-data JSON (4096 beam + 32768 LNS rollouts)
+.\target\release\hsr-battle-simulator.exe gpu-beam `
+  --freesr D:\CODE\hsr-battle-simulator\freesr-data\optimized-e6-noqpq-freesr-data.json `
+  --beam 4096 --rollouts 32768
 ```
+- Omit `--gpu` (and use `--beam 64`) if running in a CPU-only environment; add `--no-qpq` for 100% deterministic non-QPQ searches and `--rank 1514:6` for Ellen E6.
 - Store all `freesr-data` JSON files under `D:\CODE\hsr-battle-simulator\freesr-data\`, never overwrite `D:\CODE\hsr-battle-simulator\freesr-data\freesr-data.json`, and ensure every exported JSON carries the exact same `battle_config` as `freesr-data\freesr-data.json`.
 - If the binary in `target\release\` is locked (`os error 5`), build with `--target-dir <scratch_dir>\cargo_target` instead of terminating the user's server.
 
