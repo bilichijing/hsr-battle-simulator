@@ -6,8 +6,9 @@ use crate::types::{ActionChoice, AiPolicy, QpqMode, SimConfig};
 use serde::{Deserialize, Serialize};
 
 // ── Strict Legal Constraints ──
-// Ellen LC locked to 23066 S1 (雨天请勿排班)
+// Ellen LC default locked to 23066 S1 (雨天请勿排班); optional Herta Shop 5* LC 24000 (记一位星神的陨落)
 pub const ELLEN_LOCKED_LC: &str = "23066";
+pub const ELLEN_HERTA_LC: &str = "24000";
 // Astra: 4* & 3* Shaman LCs (Lv80 S5)
 pub const ASTRA_LEGAL_LCS: &[&str] = &[
     "21018", // 舞！舞！舞！
@@ -98,6 +99,9 @@ pub struct OptimizerOptions {
     pub allow_quantum_ellen: bool,
     /// Include Quid Pro Quo (21021 等价交换) in Huohuo's lightcone candidate pool.
     pub allow_qpq: bool,
+    /// Optional locked lightcone `(lc_id, superimposition_rank)` for Ellen (default `23066` S1; e.g. `Some(("24000".into(), 5))`).
+    #[serde(default)]
+    pub ellen_locked_lc: Option<(String, u32)>,
     /// Optional locked lightcone `(lc_id, superimposition_rank)` for Astra (e.g. `Some(("23067".into(), 1))`).
     pub astra_locked_lc: Option<(String, u32)>,
     /// Optional locked lightcone `(lc_id, superimposition_rank)` for RobinS (e.g. `Some(("23063".into(), 1))`).
@@ -108,6 +112,10 @@ pub struct OptimizerOptions {
     pub use_gpu: bool,
     /// Number of parallel GPU rollouts for final rotation refinement when `use_gpu` is true.
     pub gpu_rollouts: usize,
+    /// When set and `save_freesr_path` is provided, also save the verified optimal rotation JSON
+    /// under this directory using the exact normalized `{N}-cost-*.json` filename.
+    #[serde(default)]
+    pub save_rotation_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for OptimizerOptions {
@@ -115,11 +123,13 @@ impl Default for OptimizerOptions {
         Self {
             allow_quantum_ellen: true,
             allow_qpq: true,
+            ellen_locked_lc: None,
             astra_locked_lc: None,
             robins_locked_lc: None,
             huohuo_locked_lc: None,
             use_gpu: false,
             gpu_rollouts: 8192,
+            save_rotation_dir: None,
         }
     }
 }
@@ -750,7 +760,7 @@ fn strip_freesr_to_team(base_freesr: &FreesrRoot) -> FreesrRoot {
 /// Strip `GameData` to ONLY the 4 characters, candidate lightcones, and candidate relic sets (10x faster cloning).
 fn trim_game_data(gd: &GameData) -> GameData {
     let mut lcs = std::collections::BTreeMap::new();
-    let mut keep_lcs: Vec<&str> = vec![ELLEN_LOCKED_LC, ASTRA_SIG_LC, ROBINS_SIG_LC];
+    let mut keep_lcs: Vec<&str> = vec![ELLEN_LOCKED_LC, ELLEN_HERTA_LC, ASTRA_SIG_LC, ROBINS_SIG_LC];
     keep_lcs.extend_from_slice(ASTRA_LEGAL_LCS);
     keep_lcs.extend_from_slice(ROBINS_LEGAL_LCS);
     keep_lcs.extend_from_slice(HUOHUO_LEGAL_LCS);
@@ -785,8 +795,10 @@ pub fn apply_loadout_to_freesr(
     team: &TeamLoadout,
 ) -> FreesrRoot {
     // Enforce strict LC legality
-    assert_eq!(team.ellen.lightcone_id, ELLEN_LOCKED_LC);
-    assert_eq!(team.ellen.lightcone_rank, 1);
+    assert!(
+        (team.ellen.lightcone_id == ELLEN_LOCKED_LC && team.ellen.lightcone_rank == 1)
+            || (team.ellen.lightcone_id == ELLEN_HERTA_LC && (1..=5).contains(&team.ellen.lightcone_rank))
+    );
     assert!(
         ASTRA_LEGAL_LCS.contains(&team.astra.lightcone_id.as_str())
             || (team.astra.lightcone_id == ASTRA_SIG_LC && (1..=5).contains(&team.astra.lightcone_rank))
@@ -1150,6 +1162,318 @@ fn seed_auto_trajectory(
     }
 }
 
+/// Ultra-fast 12-archetype policy seed probe (~100ms) used inside inner-loop CPU/GPU Beam Search
+/// calls (such as multi-stage `optimize`) so every search gets diverse long-horizon seeds
+/// (including conservative Huohuo Basic `sp_min=99`, RobinS/Ellen Ult orderings, etc.) without
+/// paying 1.4s of coordinate descent per candidate loadout.
+pub fn collect_fast_seed_policies(
+    gd: &std::sync::Arc<GameData>,
+    fsr: &FreesrRoot,
+    base_cfg: &SimConfig,
+) -> Vec<(f64, AiPolicy)> {
+    let base_sim = match BattleSim::new_shared(std::sync::Arc::clone(gd), fsr, base_cfg.clone()) {
+        Ok(s) => s,
+        Err(_) => return vec![(0.0, base_cfg.ai_policy.clone())],
+    };
+
+    let mut starts: Vec<AiPolicy> = Vec::with_capacity(12);
+    starts.push(base_cfg.ai_policy.clone());
+    starts.push(AiPolicy::default());
+
+    let mut p_hh99 = AiPolicy::default();
+    p_hh99.huohuo_skill_sp_min = 99;
+    starts.push(p_hh99.clone());
+
+    let mut p_hh99_nocap = p_hh99.clone();
+    p_hh99_nocap.huohuo_skill_to_cap_ult = false;
+    starts.push(p_hh99_nocap);
+
+    let mut p_hh2 = AiPolicy::default();
+    p_hh2.huohuo_skill_sp_min = 2;
+    starts.push(p_hh2);
+
+    let mut p_rb_first = AiPolicy::default();
+    p_rb_first.robins_ult_before_dps = true;
+    starts.push(p_rb_first);
+
+    let mut p_rb_astra = AiPolicy::default();
+    p_rb_astra.robins_ult_target_astra_if_no_ddd = true;
+    starts.push(p_rb_astra);
+
+    let mut p_el_first = AiPolicy::default();
+    p_el_first.ellen_ult_before_huohuo_if_full = true;
+    starts.push(p_el_first);
+
+    let mut p_hh99_el = p_hh99.clone();
+    p_hh99_el.ellen_ult_before_huohuo_if_full = true;
+    starts.push(p_hh99_el);
+
+    let mut p_hh99_astra = p_hh99.clone();
+    p_hh99_astra.robins_ult_target_astra_if_no_ddd = true;
+    starts.push(p_hh99_astra);
+
+    let mut p_hh99_ddd = p_hh99.clone();
+    p_hh99_ddd.astra_ddd_hold_ellen_av = 15.0;
+    starts.push(p_hh99_ddd);
+
+    let mut p_nohold = AiPolicy::default();
+    p_nohold.hold_adv_ult_on_own_turn = false;
+    starts.push(p_nohold);
+
+    let mut scored: Vec<(f64, AiPolicy)> = starts
+        .into_iter()
+        .map(|p| {
+            let mut s = base_sim.clone();
+            s.config.ai_policy = p.clone();
+            s.run_auto();
+            (s.total_damage, p)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut seen_scores = std::collections::HashSet::new();
+    let mut out: Vec<(f64, AiPolicy)> = Vec::with_capacity(6);
+    for (d, p) in scored {
+        if seen_scores.insert(d.round() as i64) {
+            out.push((d, p));
+            if out.len() >= 6 {
+                break;
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push((0.0, base_cfg.ai_policy.clone()));
+    }
+    out
+}
+
+/// Fast multi-basin AiPolicy auto-tuner and diverse seed collector.
+/// Runs cheap `BattleSim::clone()` evaluations (preserving `base_cfg.qpq_mode` and battle setup)
+/// across contrasting Huohuo/RobinS/Ellen/Astra policy basins + coordinate descent, returning up to
+/// 8 distinct highest-scoring `(auto_damage, AiPolicy)` pairs sorted descending by damage.
+/// Injecting these diverse seeds into CPU/GPU Beam Search prevents short-horizon heuristic pruning
+/// from eliminating long-horizon trajectories (such as conservative Huohuo Basic `sp_min=99`).
+pub fn collect_seed_policies(
+    gd: &std::sync::Arc<GameData>,
+    fsr: &FreesrRoot,
+    base_cfg: &SimConfig,
+) -> Vec<(f64, AiPolicy)> {
+    let base_sim = match BattleSim::new_shared(std::sync::Arc::clone(gd), fsr, base_cfg.clone()) {
+        Ok(s) => s,
+        Err(_) => return vec![(0.0, base_cfg.ai_policy.clone())],
+    };
+
+    let mut all_candidates: Vec<(f64, AiPolicy)> = Vec::with_capacity(140);
+    let mut eval_p = |p: &AiPolicy| -> f64 {
+        let mut s = base_sim.clone();
+        s.config.ai_policy = p.clone();
+        s.run_auto();
+        let dmg = s.total_damage;
+        all_candidates.push((dmg, p.clone()));
+        dmg
+    };
+
+    // Diverse starting archetypes covering key long-horizon branching axes
+    let mut starts: Vec<AiPolicy> = Vec::with_capacity(12);
+    starts.push(base_cfg.ai_policy.clone());
+    starts.push(AiPolicy::default());
+
+    let mut p_hh99 = AiPolicy::default();
+    p_hh99.huohuo_skill_sp_min = 99;
+    starts.push(p_hh99.clone());
+
+    let mut p_hh99_nocap = p_hh99.clone();
+    p_hh99_nocap.huohuo_skill_to_cap_ult = false;
+    starts.push(p_hh99_nocap);
+
+    let mut p_hh2 = AiPolicy::default();
+    p_hh2.huohuo_skill_sp_min = 2;
+    starts.push(p_hh2);
+
+    let mut p_rb_first = AiPolicy::default();
+    p_rb_first.robins_ult_before_dps = true;
+    starts.push(p_rb_first);
+
+    let mut p_rb_astra = AiPolicy::default();
+    p_rb_astra.robins_ult_target_astra_if_no_ddd = true;
+    starts.push(p_rb_astra);
+
+    let mut p_el_first = AiPolicy::default();
+    p_el_first.ellen_ult_before_huohuo_if_full = true;
+    starts.push(p_el_first);
+
+    let mut p_hh99_el = p_hh99.clone();
+    p_hh99_el.ellen_ult_before_huohuo_if_full = true;
+    starts.push(p_hh99_el);
+
+    let mut p_hh99_astra = p_hh99.clone();
+    p_hh99_astra.robins_ult_target_astra_if_no_ddd = true;
+    starts.push(p_hh99_astra);
+
+    let mut p_hh99_ddd = p_hh99.clone();
+    p_hh99_ddd.astra_ddd_hold_ellen_av = 15.0;
+    starts.push(p_hh99_ddd);
+
+    let mut p_nohold = AiPolicy::default();
+    p_nohold.hold_adv_ult_on_own_turn = false;
+    starts.push(p_nohold);
+
+    let mut scored_starts: Vec<(f64, AiPolicy)> = starts
+        .into_iter()
+        .map(|p| {
+            let d = eval_p(&p);
+            (d, p)
+        })
+        .collect();
+    scored_starts.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    // Select #1 overall basin + best contrasting Huohuo SP basin (sp_min>=99 vs sp_min<99)
+    let mut to_tune: Vec<(f64, AiPolicy, usize)> = Vec::new();
+    if let Some((d0, p0)) = scored_starts.first() {
+        to_tune.push((*d0, p0.clone(), 2));
+        let top_is_conservative = p0.huohuo_skill_sp_min >= 99;
+        if let Some((d1, p1)) = scored_starts
+            .iter()
+            .find(|(_, p)| (p.huohuo_skill_sp_min >= 99) != top_is_conservative)
+        {
+            to_tune.push((*d1, p1.clone(), 1));
+        }
+    }
+
+    for (mut best, mut pol, rounds) in to_tune {
+        for _round in 0..rounds {
+            let prev_best = best;
+            for v in [true, false] {
+                if pol.hold_adv_ult_on_own_turn == v { continue; }
+                let mut p2 = pol.clone();
+                p2.hold_adv_ult_on_own_turn = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [true, false] {
+                if pol.huohuo_skill_to_cap_ult == v { continue; }
+                let mut p2 = pol.clone();
+                p2.huohuo_skill_to_cap_ult = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [1, 2, 3, 4, 99] {
+                if pol.huohuo_skill_sp_min == v { continue; }
+                let mut p2 = pol.clone();
+                p2.huohuo_skill_sp_min = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0, 8, 10] {
+                if pol.huohuo_basic_if_notes_below == v { continue; }
+                let mut p2 = pol.clone();
+                p2.huohuo_basic_if_notes_below = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0.0, 10.0, 20.0, 35.0, 50.0, 65.0] {
+                if (pol.robins_ult_min_target_av - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.robins_ult_min_target_av = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0.0, 8.0, 15.0, 25.0] {
+                if (pol.astra_ddd_hold_ellen_av - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.astra_ddd_hold_ellen_av = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0.0, 55.0, 80.0] {
+                if (pol.astra_wait_betsy_max_av - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.astra_wait_betsy_max_av = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0.0, 20.0, 45.0] {
+                if (pol.huohuo_avoid_overcap_margin - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.huohuo_avoid_overcap_margin = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [true, false] {
+                if pol.ellen_ult_wait_astra_field == v { continue; }
+                let mut p2 = pol.clone();
+                p2.ellen_ult_wait_astra_field = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [0.0, 70.0] {
+                if (pol.wait_fever_max_av - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.wait_fever_max_av = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [true, false] {
+                if pol.ellen_ult_before_huohuo_if_full == v { continue; }
+                let mut p2 = pol.clone();
+                p2.ellen_ult_before_huohuo_if_full = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [true, false] {
+                if pol.robins_ult_before_dps == v { continue; }
+                let mut p2 = pol.clone();
+                p2.robins_ult_before_dps = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [true, false] {
+                if pol.robins_ult_target_astra_if_no_ddd == v { continue; }
+                let mut p2 = pol.clone();
+                p2.robins_ult_target_astra_if_no_ddd = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [1, 2, 3, 4] {
+                if pol.robins_skill_sp_min == v { continue; }
+                let mut p2 = pol.clone();
+                p2.robins_skill_sp_min = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            for v in [5.0, 15.0, 30.0] {
+                if (pol.end_dump_av - v).abs() < 1e-6 { continue; }
+                let mut p2 = pol.clone();
+                p2.end_dump_av = v;
+                let sc = eval_p(&p2);
+                if sc > best { best = sc; pol = p2; }
+            }
+            if best <= prev_best + 1e-3 {
+                break;
+            }
+        }
+    }
+
+    // Deduplicate by integer-rounded total damage & return up to 8 distinct highest-scoring policies
+    all_candidates.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let mut seen_scores = std::collections::HashSet::new();
+    let mut out: Vec<(f64, AiPolicy)> = Vec::with_capacity(8);
+
+    for (d, p) in all_candidates {
+        let key = d.round() as i64;
+        if seen_scores.insert(key) {
+            out.push((d, p));
+            if out.len() >= 8 {
+                break;
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push((0.0, base_cfg.ai_policy.clone()));
+    }
+    out
+}
+
 /// Exact Time-Bucketed Beam Search over all Ult timings, RobinS targets, and Basic/Skill choices!
 pub fn beam_search_combat(
     gd: &std::sync::Arc<GameData>,
@@ -1166,8 +1490,13 @@ pub fn beam_search_combat(
     let init_score = heuristic_state_value(&init_sim);
     let mut finished_best: Option<BeamNode> = None;
 
-    // Seed exact Auto AI trajectory into buckets + finished_best (guarantees Beam >= Auto!)
-    seed_auto_trajectory(&init_sim, bucket_size, num_buckets, &mut buckets, &mut finished_best);
+    // Seed diverse fast Auto AI trajectories into buckets + finished_best (guarantees Beam >= best archetype!)
+    let seed_policies = collect_fast_seed_policies(gd, fsr, cfg);
+    for (_, pol) in &seed_policies {
+        let mut seeded_sim = init_sim.clone();
+        seeded_sim.config.ai_policy = pol.clone();
+        seed_auto_trajectory(&seeded_sim, bucket_size, num_buckets, &mut buckets, &mut finished_best);
+    }
 
     buckets[0].push(BeamNode {
         sim: init_sim,
@@ -1857,6 +2186,13 @@ fn seed_archetypes(opts: &OptimizerOptions) -> Vec<(&'static str, TeamLoadout)> 
         }
     }
 
+    if let Some((elc, erk)) = &opts.ellen_locked_lc {
+        for (_, t) in &mut seeds {
+            t.ellen.lightcone_id = elc.clone();
+            t.ellen.lightcone_rank = *erk;
+        }
+    }
+
     if let Some((hlc, hrk)) = &opts.huohuo_locked_lc {
         for (_, t) in &mut seeds {
             t.huohuo.lightcone_id = hlc.clone();
@@ -2507,9 +2843,14 @@ pub fn run_full_optimization_with_options(
         .unwrap_or(0);
     println!("=========================================================================");
     println!(
-        "HSR 4.7.54 Multi-Stage Loadout & Rotation Optimizer (300 AV | Ellen E{})",
+        "HSR 4.7.55 Multi-Stage Loadout & Rotation Optimizer (300 AV | Ellen E{})",
         ellen_rank
     );
+    let ellen_constraint = if let Some((elc, erk)) = &opts.ellen_locked_lc {
+        format!("Ellen LC locked {} S{}", elc, erk)
+    } else {
+        "Ellen LC locked 23066 S1".to_string()
+    };
     let astra_constraint = if let Some((alc, ark)) = &opts.astra_locked_lc {
         format!("Astra LC locked {} S{}", alc, ark)
     } else {
@@ -2526,8 +2867,8 @@ pub fn run_full_optimization_with_options(
         "Huohuo <=4*".to_string()
     };
     println!(
-        "Constraints: Ellen LC locked 23066 S1 | {} | {} | {} | Quantum108={} | QPQ={}",
-        astra_constraint, robins_constraint, huohuo_constraint, opts.allow_quantum_ellen, opts.allow_qpq
+        "Constraints: {} | {} | {} | {} | Quantum108={} | QPQ={}",
+        ellen_constraint, astra_constraint, robins_constraint, huohuo_constraint, opts.allow_quantum_ellen, opts.allow_qpq
     );
     println!(
         "Relic Budget: 5* Lv15 legal mid-rolls (step=count), eff <= {}/{}/{}/{}",
@@ -2878,6 +3219,7 @@ pub fn run_full_optimization_with_options(
 
     // Final wide Beam Search + policy polish on final winner using FULL base_freesr & FULL gd (100% end-to-end!)
     let final_fsr = apply_loadout_to_freesr(gd, base_freesr, &refined_team);
+    let prev_qpq = refined_team.qpq_preset;
     let final_auto_dmg = optimize_policy(
         &fast_gd,
         &strip_freesr_to_team(&final_fsr),
@@ -2885,7 +3227,7 @@ pub fn run_full_optimization_with_options(
         &mut refined_team.qpq_preset,
         &mut refined_team.policy,
     );
-    let final_cfg = config_from_team(base_cfg, &refined_team);
+    let mut final_cfg = config_from_team(base_cfg, &refined_team);
     let final_fast_fsr = strip_freesr_to_team(&final_fsr);
     let wide_w = if opts.use_gpu {
         (beam_width * 2).max(1024).min(4096)
@@ -2898,6 +3240,17 @@ pub fn run_full_optimization_with_options(
         refined_beam_dmg = wide_dmg;
         refined_ops = wide_ops;
         refined_sim = Some(wide_sim);
+    } else if refined_team.qpq_preset != prev_qpq {
+        // Restore the QPQ preset that produced `refined_ops` so replay/rollout stay 100% consistent!
+        refined_team.qpq_preset = prev_qpq;
+        final_cfg = config_from_team(base_cfg, &refined_team);
+        let (wide_prev_dmg, wide_prev_ops, wide_prev_sim) =
+            beam_search_combat_auto(&fast_gd, &final_fast_fsr, &final_cfg, wide_w, opts.use_gpu);
+        if wide_prev_dmg >= refined_beam_dmg {
+            refined_beam_dmg = wide_prev_dmg;
+            refined_ops = wide_prev_ops;
+            refined_sim = Some(wide_prev_sim);
+        }
     }
     if opts.use_gpu && opts.gpu_rollouts > 0 {
         if let Ok(eng) = crate::gpu::global_gpu_engine() {
@@ -2931,7 +3284,8 @@ pub fn run_full_optimization_with_options(
         verified_sim.total_damage,
         refined_beam_dmg
     );
-    let final_sim = refined_sim.unwrap_or(verified_sim);
+    let _ = refined_sim;
+    let final_sim = verified_sim;
 
     // Also evaluate winning loadout on 3-target Lv95 dummy
     let mut cfg3 = final_cfg.clone();
@@ -3042,6 +3396,39 @@ pub fn run_full_optimization_with_options(
             rep.gold.hidden_gold,
             out_path.display()
         );
+
+        if let Some(rot_dir) = opts.save_rotation_dir.as_deref() {
+            let rot_path = crate::rotation::rotation_path_for_freesr(rot_dir, &out_path);
+            let freesr_fname = out_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("freesr-data.json");
+            let saved = crate::rotation::build_saved_rotation(
+                freesr_fname,
+                "optimize",
+                final_auto_dmg,
+                crate::rotation::RotationSearchMeta {
+                    backend: if opts.use_gpu { "gpu" } else { "cpu" }.to_string(),
+                    beam_width: wide_w,
+                    rollouts: if opts.use_gpu { opts.gpu_rollouts } else { 0 },
+                    op_count: refined_ops.len(),
+                },
+                &rep,
+                refined_ops.clone(),
+            );
+            crate::rotation::save_rotation_to_path(
+                &rot_path,
+                &saved,
+                crate::rotation::SavePolicy::AlwaysOverwrite,
+            )
+            .expect("write optimal rotation JSON");
+            println!(
+                "Saved optimal rotation ({} player actions, {} ops) to {}",
+                saved.player_actions.len(),
+                saved.ops.len(),
+                rot_path.display()
+            );
+        }
     }
 
     // Track true best auto team

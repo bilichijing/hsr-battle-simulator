@@ -1,8 +1,12 @@
 use hsr_battle_simulator::data::{load_freesr, load_game_data};
 use hsr_battle_simulator::gpu::global_gpu_engine;
 use hsr_battle_simulator::optimizer::{
-    beam_search_combat, config_from_team, replay_ops, run_full_optimization_with_options,
-    OptimizationSummary, OptimizerOptions,
+    beam_search_combat, collect_seed_policies, config_from_team, replay_ops,
+    run_full_optimization_with_options, OptimizationSummary, OptimizerOptions,
+};
+use hsr_battle_simulator::rotation::{
+    build_saved_rotation, freesr_path_for_rotation, load_saved_rotation, rotation_path_for_freesr,
+    save_rotation_to_path, RotationSearchMeta, SaveOutcome, SavePolicy,
 };
 use hsr_battle_simulator::server::run_server;
 use hsr_battle_simulator::sim::BattleSim;
@@ -34,9 +38,19 @@ fn main() {
 
     let root = project_root();
     let mut freesr_path = root.join("freesr-data").join("8-cost-freesr-data.json");
+    let mut freesr_explicit = false;
+    let mut rotation_arg: Option<String> = None;
     for i in 2..args.len() {
         if args[i] == "--freesr" && i + 1 < args.len() {
             freesr_path = PathBuf::from(&args[i + 1]);
+            freesr_explicit = true;
+        } else if args[i] == "--rotation" && i + 1 < args.len() {
+            rotation_arg = Some(args[i + 1].clone());
+        }
+    }
+    if mode == "replay" && !freesr_explicit {
+        if let Some(ref rot_p) = rotation_arg {
+            freesr_path = freesr_path_for_rotation(&root.join("freesr-data"), std::path::Path::new(rot_p));
         }
     }
 
@@ -115,7 +129,7 @@ fn main() {
 
             println!("=========================================================================");
             println!(
-                "HSR 4.7.54 Battle Simulator | {:.2} AV | {} Dummy Lv{} (Toughness {:.0})",
+                "HSR 4.7.55 Battle Simulator | {:.2} AV | {} Dummy Lv{} (Toughness {:.0})",
                 report.total_av,
                 report.config.enemy_count,
                 report.config.enemy_level,
@@ -186,6 +200,7 @@ fn main() {
         "optimize" => {
             let mut cfg = SimConfig::default();
             let mut opts = OptimizerOptions::default();
+            opts.save_rotation_dir = Some(root.join("rotations"));
             let mut fsr_opt = fsr.clone();
             let mut beam_width: usize = 64;
             let mut beam_explicit = false;
@@ -237,6 +252,17 @@ fn main() {
                     "--no-qpq" => {
                         opts.allow_qpq = false;
                         i += 1;
+                    }
+                    "--ellen-lc" if i + 1 < args.len() => {
+                        let spec = &args[i + 1];
+                        if let Some((lc_id, rk_str)) = spec.split_once(':') {
+                            let rk = rk_str.parse::<u32>().unwrap_or(5).clamp(1, 5);
+                            opts.ellen_locked_lc = Some((lc_id.to_string(), rk));
+                        } else {
+                            let default_rk = if spec == "23066" { 1 } else { 5 };
+                            opts.ellen_locked_lc = Some((spec.to_string(), default_rk));
+                        }
+                        i += 2;
                     }
                     "--astra-lc" if i + 1 < args.len() => {
                         let spec = &args[i + 1];
@@ -299,7 +325,9 @@ fn main() {
         }
         "replay" => {
             let mut cfg = SimConfig::default();
+            let mut enemies_override: Option<usize> = None;
             let mut summary_path: Option<String> = None;
+            let mut rotation_path: Option<String> = None;
             let mut out_json: Option<String> = None;
             let mut i = 2;
             while i < args.len() {
@@ -308,8 +336,12 @@ fn main() {
                         summary_path = Some(args[i + 1].clone());
                         i += 2;
                     }
+                    "--rotation" if i + 1 < args.len() => {
+                        rotation_path = Some(args[i + 1].clone());
+                        i += 2;
+                    }
                     "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
+                        enemies_override = args[i + 1].parse().ok();
                         i += 2;
                     }
                     "--json" if i + 1 < args.len() => {
@@ -322,22 +354,63 @@ fn main() {
                     _ => i += 1,
                 }
             }
-            let sp = summary_path.expect("replay requires --summary <path>");
-            let txt = fs::read_to_string(&sp).expect("read summary JSON");
-            let summary: OptimizationSummary =
-                serde_json::from_str(&txt).expect("parse OptimizationSummary");
-            let final_cfg = config_from_team(&cfg, &summary.best_team);
+            let (final_cfg, ops, expected_damage) = if let Some(rp) = rotation_path {
+                let rot = load_saved_rotation(std::path::Path::new(&rp))
+                    .unwrap_or_else(|e| panic!("{}", e));
+                let mut rcfg = rot.config.clone();
+                if let Some(ec) = enemies_override {
+                    rcfg.enemy_count = ec;
+                }
+                let expected = if enemies_override.is_none() {
+                    Some(rot.total_damage)
+                } else {
+                    None
+                };
+                println!(
+                    "Loaded rotation {} ({} player actions, {} ops, recorded {:.1}) | freesr={:?}",
+                    rp,
+                    rot.player_actions.len(),
+                    rot.ops.len(),
+                    rot.total_damage,
+                    freesr_path
+                );
+                (rcfg, rot.ops, expected)
+            } else {
+                if let Some(ec) = enemies_override {
+                    cfg.enemy_count = ec;
+                }
+                let sp = summary_path
+                    .expect("replay requires --rotation <path> or --summary <path>");
+                let txt = fs::read_to_string(&sp).expect("read summary JSON");
+                let summary: OptimizationSummary =
+                    serde_json::from_str(&txt).expect("parse OptimizationSummary");
+                let fcfg = config_from_team(&cfg, &summary.best_team);
+                let expected = if enemies_override.is_none() {
+                    Some(summary.best_beam_damage)
+                } else {
+                    None
+                };
+                (fcfg, summary.best_beam_ops, expected)
+            };
             let mut sim_auto = BattleSim::new(gd.clone(), &fsr, final_cfg.clone()).unwrap();
             sim_auto.run_auto();
-            let sim_beam = replay_ops(&gd, &fsr, &final_cfg, &summary.best_beam_ops)
-                .expect("replay best_beam_ops cleanly");
+            let sim_beam = replay_ops(&gd, &fsr, &final_cfg, &ops)
+                .expect("replay ops cleanly");
             println!(
-                "REPLAY ({} enemies) | Auto: {:.1} | Beam Replay: {:.1} (DPAV {:.1})",
+                "REPLAY ({} enemies) | Auto: {:.1} | Replay: {:.1} (DPAV {:.1})",
                 final_cfg.enemy_count,
                 sim_auto.total_damage,
                 sim_beam.total_damage,
                 sim_beam.total_damage / final_cfg.max_av
             );
+            if let Some(exp) = expected_damage {
+                let diff = (sim_beam.total_damage - exp).abs();
+                println!(
+                    "Parity vs Recorded : diff = {:.4} (rel = {:.3e})",
+                    diff,
+                    diff / exp.max(1.0)
+                );
+            }
             let rep = sim_beam.build_report();
             println!(
                 "Gold Cost: {} [{}-cost | 原金 {} | 隐去 {} | 常驻 {}]",
@@ -381,6 +454,7 @@ fn main() {
             let mut num_rollouts: usize = 16384;
             let mut out_report: Option<String> = None;
             let mut out_ops: Option<String> = None;
+            let mut save_rotation = false;
             let mut show_timeline = true;
             let mut i = 2;
             while i < args.len() {
@@ -426,6 +500,16 @@ fn main() {
                         cfg.ai_policy = summary.best_team.policy;
                         i += 2;
                     }
+                    "--policy-from-rotation" if i + 1 < args.len() => {
+                        let rot = load_saved_rotation(std::path::Path::new(&args[i + 1]))
+                            .unwrap_or_else(|e| panic!("{}", e));
+                        cfg.ai_policy = rot.config.ai_policy;
+                        i += 2;
+                    }
+                    "--save-rotation" => {
+                        save_rotation = true;
+                        i += 1;
+                    }
                     "--out-report" if i + 1 < args.len() => {
                         out_report = Some(args[i + 1].clone());
                         i += 2;
@@ -456,6 +540,16 @@ fn main() {
             let mut auto_sim =
                 BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
             auto_sim.run_auto();
+
+            // Auto-tune AiPolicy seeds upfront (~30ms) so bare `gpu-beam` never misses higher policy basins
+            let seed_policies = collect_seed_policies(&gd_arc, &fsr, &cfg);
+            let mut tuned_auto_dmg = auto_sim.total_damage;
+            if let Some((top_dmg, top_pol)) = seed_policies.first() {
+                if *top_dmg > tuned_auto_dmg + 1e-3 {
+                    tuned_auto_dmg = *top_dmg;
+                    cfg.ai_policy = top_pol.clone();
+                }
+            }
 
             let (mut best_dmg, mut best_ops, mut best_sim, stats) = engine
                 .beam_search_combat(&gd_arc, &fsr, &cfg, beam_width)
@@ -501,6 +595,14 @@ fn main() {
             );
             println!("=========================================================================");
             println!("  Default Auto AI    : {:>14.1}", auto_sim.total_damage);
+            if tuned_auto_dmg > auto_sim.total_damage + 1.0 {
+                println!(
+                    "  Tuned Auto AI      : {:>14.1} (+{:.2}% vs Default | {} seed policies)",
+                    tuned_auto_dmg,
+                    (tuned_auto_dmg / auto_sim.total_damage - 1.0) * 100.0,
+                    seed_policies.len()
+                );
+            }
             println!(
                 "  GPU Beam Search    : {:>14.1} (+{:.2}% vs Auto | {:.1} ms | {} evals | {:.0} evals/s)",
                 stats.best_cpu_verified_damage,
@@ -582,6 +684,63 @@ fn main() {
                 fs::write(&p, serde_json::to_string_pretty(&best_ops).unwrap())
                     .expect("Failed to write ops JSON");
                 println!("Saved CombatOp sequence ({} ops) to {}", best_ops.len(), p);
+            }
+            if save_rotation {
+                let rot_path = rotation_path_for_freesr(&root.join("rotations"), &freesr_path);
+                let freesr_fname = freesr_path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("freesr-data.json");
+                let saved = build_saved_rotation(
+                    freesr_fname,
+                    "gpu-beam",
+                    auto_sim.total_damage,
+                    RotationSearchMeta {
+                        backend: "gpu".to_string(),
+                        beam_width,
+                        rollouts: num_rollouts,
+                        op_count: best_ops.len(),
+                    },
+                    &rep,
+                    best_ops.clone(),
+                );
+                match save_rotation_to_path(&rot_path, &saved, SavePolicy::KeepBestForSameConditions) {
+                    Ok(SaveOutcome::Written { path, previous_damage }) => {
+                        if let Some(prev) = previous_damage {
+                            println!(
+                                "\nUpdated optimal rotation ({} player actions, {} ops | {:.1} -> {:.1}) at {}",
+                                saved.player_actions.len(),
+                                saved.ops.len(),
+                                prev,
+                                saved.total_damage,
+                                path.display()
+                            );
+                        } else {
+                            println!(
+                                "\nSaved optimal rotation ({} player actions, {} ops) to {}",
+                                saved.player_actions.len(),
+                                saved.ops.len(),
+                                path.display()
+                            );
+                        }
+                    }
+                    Ok(SaveOutcome::KeptExisting {
+                        path,
+                        existing_damage,
+                        candidate_damage,
+                    }) => {
+                        println!(
+                            "\nKept existing higher-scoring rotation at {} (existing {:.1} >= candidate {:.1})",
+                            path.display(),
+                            existing_damage,
+                            candidate_damage
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to save rotation JSON: {}", e);
+                        std::process::exit(1);
+                    }
+                }
             }
         }
         "gpu-bench" => {
@@ -710,7 +869,7 @@ fn main() {
             println!("==========================================================================================");
         }
         _ => {
-            eprintln!("Usage: hsr-battle-simulator [sim | gpu-beam [--beam 2048] [--rollouts 16384] | gpu-bench | optimize [--gpu] [--beam 512] [--out-freesr path.json] [--out-summary path.json] | replay --summary path.json | serve [--port 8765]]");
+            eprintln!("Usage: hsr-battle-simulator [sim | gpu-beam [--beam 2048] [--rollouts 16384] [--save-rotation] | gpu-bench | optimize [--gpu] [--beam 512] [--out-freesr path.json] [--out-summary path.json] | replay (--rotation path.json | --summary path.json) | serve [--port 8765]]");
         }
     }
 }

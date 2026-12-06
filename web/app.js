@@ -1,4 +1,4 @@
-// HSR 4.7.54 Battle Simulator Frontend (Vanilla JS)
+// HSR 4.7.55 Battle Simulator Frontend (Vanilla JS)
 // Talks to Rust HTTP API: /api/simulate, /api/interactive/{start,act,ult,undo,auto-rest}
 
 const CHAR_COLORS = {
@@ -602,7 +602,7 @@ function renderPanelsAndBuffs(report) {
 
   const hintEl = $("panelSourceHint");
   if (hintEl) {
-    hintEl.textContent = `当前数据源：${currentFreesrSource} ｜ 面板完全由当前导入的 freesr-data.json（等级/突破/已解锁行迹/光锥/遗器主副词条）与 HSR 4.7.54 基础表实时计算。`;
+    hintEl.textContent = `当前数据源：${currentFreesrSource} ｜ 面板完全由当前导入的 freesr-data.json（等级/突破/已解锁行迹/光锥/遗器主副词条）与 HSR 4.7.55 基础表实时计算。`;
   }
 
   for (const c of report.characters) {

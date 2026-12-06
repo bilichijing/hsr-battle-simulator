@@ -1,0 +1,5030 @@
+{
+  "schema_version": 1,
+  "freesr_file": "8-cost-optimized-23066-freesr-data.json",
+  "source_command": "optimize",
+  "saved_at_unix": 1796471274,
+  "total_damage": 130449758.23374753,
+  "dpav": 434832.5274458251,
+  "auto_baseline_damage": 127221442.10324727,
+  "gold": {
+    "gold_count": 10,
+    "hidden_gold": 8,
+    "permanent_gold": 0,
+    "hidden_gold_delta": 2,
+    "display": "8(10)金"
+  },
+  "search": {
+    "backend": "gpu",
+    "beam_width": 1024,
+    "rollouts": 16384,
+    "op_count": 96
+  },
+  "config": {
+    "max_av": 300.0,
+    "enemy_count": 1,
+    "enemy_level": 95,
+    "enemy_toughness": 300.0,
+    "enemy_speed": 0.0,
+    "all_weakness": true,
+    "non_weak_resistance": 0.2,
+    "use_techniques": true,
+    "crit_mode": "Expected",
+    "qpq_mode": {
+      "kind": "PriorityList",
+      "priority": [
+        "1515",
+        "1514",
+        "1512"
+      ]
+    },
+    "rng_seed": 42,
+    "rank_overrides": {},
+    "robins_ult_target": "1514",
+    "ai_policy": {
+      "hold_adv_ult_on_own_turn": true,
+      "huohuo_skill_to_cap_ult": true,
+      "huohuo_skill_sp_min": 99,
+      "huohuo_basic_if_notes_below": 0,
+      "robins_ult_min_target_av": 15.0,
+      "astra_ddd_hold_ellen_av": 0.0,
+      "astra_wait_betsy_max_av": 55.0,
+      "huohuo_avoid_overcap_margin": 0.0,
+      "ellen_ult_wait_astra_field": true,
+      "wait_fever_max_av": 0.0,
+      "ellen_ult_before_huohuo_if_full": false,
+      "robins_ult_before_dps": false,
+      "robins_ult_target_astra_if_no_ddd": false,
+      "robins_skill_sp_min": 2,
+      "end_dump_av": 15.0
+    }
+  },
+  "characters": [
+    {
+      "char_id": "1514",
+      "name": "艾莲",
+      "level": 80,
+      "rank": 2,
+      "lightcone_id": "23066",
+      "lightcone": "雨天请勿排班 (Lv80 S1)",
+      "lightcone_rank": 1,
+      "total_damage": 85499463.45231709,
+      "damage_share": 0.6554206355761437,
+      "dps_per_av": 284998.2115077236,
+      "out_of_combat_panel": {
+        "hp": 2861.2079999999996,
+        "hp_non_convert": 2861.2079999999996,
+        "atk": 2530.3479264,
+        "atk_non_convert": 2530.3479264,
+        "defense": 1394.7376319999998,
+        "spd": 101.0,
+        "crit_rate": 0.9984000000000002,
+        "crit_dmg": 2.0664,
+        "dmg_bonus": 0.0,
+        "elem_dmg": {
+          "Ice": 0.5327999999999999,
+          "Quantum": 0.1
+        },
+        "basic_dmg_bonus": 0.0,
+        "skill_dmg_bonus": 0.0,
+        "ultra_dmg_bonus": 0.0,
+        "fua_dmg_bonus": 0.0,
+        "break_effect": 0.0,
+        "effect_hit": 0.0,
+        "effect_res": 0.0,
+        "energy_regen": 0.3144,
+        "outgoing_heal": 0.0,
+        "res_pen": 0.0,
+        "elem_res_pen": {},
+        "def_ignore_all": 0.0,
+        "def_ignore_basic": 0.0,
+        "def_ignore_ultra": 0.0,
+        "def_ignore_enhanced_basic": 0.0,
+        "energy_max": 240.0
+      }
+    },
+    {
+      "char_id": "1515",
+      "name": "耀嘉音",
+      "level": 80,
+      "rank": 1,
+      "lightcone_id": "21018",
+      "lightcone": "舞！舞！舞！ (Lv80 S5)",
+      "lightcone_rank": 5,
+      "total_damage": 19406283.492075562,
+      "damage_share": 0.14876442666380604,
+      "dps_per_av": 64687.611640251875,
+      "out_of_combat_panel": {
+        "hp": 2900.016,
+        "hp_non_convert": 2900.016,
+        "atk": 3792.5396006399997,
+        "atk_non_convert": 3792.5396006399997,
+        "defense": 1237.6439100000002,
+        "spd": 138.5,
+        "crit_rate": 0.25411999999999996,
+        "crit_dmg": 0.5,
+        "dmg_bonus": 0.0,
+        "elem_dmg": {
+          "Wind": 0.1,
+          "Quantum": 0.224
+        },
+        "basic_dmg_bonus": 0.0,
+        "skill_dmg_bonus": 0.0,
+        "ultra_dmg_bonus": 0.0,
+        "fua_dmg_bonus": 0.0,
+        "break_effect": 0.0,
+        "effect_hit": 0.0,
+        "effect_res": 0.0,
+        "energy_regen": 0.2444,
+        "outgoing_heal": 0.0,
+        "res_pen": 0.0,
+        "elem_res_pen": {},
+        "def_ignore_all": 0.0,
+        "def_ignore_basic": 0.0,
+        "def_ignore_ultra": 0.0,
+        "def_ignore_enhanced_basic": 0.0,
+        "energy_max": 240.0
+      }
+    },
+    {
+      "char_id": "1512",
+      "name": "知更鸟•晴歌",
+      "level": 80,
+      "rank": 2,
+      "lightcone_id": "21054",
+      "lightcone": "故事的下一页 (Lv80 S5)",
+      "lightcone_rank": 5,
+      "total_damage": 25456982.2755117,
+      "damage_share": 0.19514779191768516,
+      "dps_per_av": 84856.607585039,
+      "out_of_combat_panel": {
+        "hp": 7924.4762898,
+        "hp_non_convert": 7924.4762898,
+        "atk": 1324.764,
+        "atk_non_convert": 1324.764,
+        "defense": 1248.741,
+        "spd": 173.132,
+        "crit_rate": 0.277,
+        "crit_dmg": 0.5,
+        "dmg_bonus": 0.0,
+        "elem_dmg": {},
+        "basic_dmg_bonus": 0.0,
+        "skill_dmg_bonus": 0.0,
+        "ultra_dmg_bonus": 0.0,
+        "fua_dmg_bonus": 0.0,
+        "break_effect": 0.0,
+        "effect_hit": 0.03888,
+        "effect_res": 0.0,
+        "energy_regen": 0.1944,
+        "outgoing_heal": 0.0,
+        "res_pen": 0.0,
+        "elem_res_pen": {},
+        "def_ignore_all": 0.0,
+        "def_ignore_basic": 0.0,
+        "def_ignore_ultra": 0.0,
+        "def_ignore_enhanced_basic": 0.0,
+        "energy_max": 140.0
+      }
+    },
+    {
+      "char_id": "1217",
+      "name": "藿藿",
+      "level": 80,
+      "rank": 1,
+      "lightcone_id": "21055",
+      "lightcone": "直到明天的明天 (Lv80 S5)",
+      "lightcone_rank": 5,
+      "total_damage": 87029.01384316759,
+      "damage_share": 0.0006671458423650269,
+      "dps_per_av": 290.09671281055864,
+      "out_of_combat_panel": {
+        "hp": 6722.166528000002,
+        "hp_non_convert": 6722.166528000002,
+        "atk": 1430.6039999999998,
+        "atk_non_convert": 1430.6039999999998,
+        "defense": 1284.830208,
+        "spd": 179.912,
+        "crit_rate": 0.05,
+        "crit_dmg": 0.5,
+        "dmg_bonus": 0.0,
+        "elem_dmg": {},
+        "basic_dmg_bonus": 0.0,
+        "skill_dmg_bonus": 0.0,
+        "ultra_dmg_bonus": 0.0,
+        "fua_dmg_bonus": 0.0,
+        "break_effect": 0.0,
+        "effect_hit": 0.07776,
+        "effect_res": 0.18,
+        "energy_regen": 0.2444,
+        "outgoing_heal": 0.5856,
+        "res_pen": 0.0,
+        "elem_res_pen": {},
+        "def_ignore_all": 0.0,
+        "def_ignore_basic": 0.0,
+        "def_ignore_ultra": 0.0,
+        "def_ignore_enhanced_basic": 0.0,
+        "energy_max": 140.0
+      }
+    }
+  ],
+  "pre_battle_techniques": [
+    "知更鸟•晴歌·我们自成旋律(秘技)",
+    "藿藿·凶煞•劾压鬼物(秘技)",
+    "艾莲·狩猎巡游(秘技)",
+    "耀嘉音·游梦序曲(自动战技)"
+  ],
+  "player_actions": [
+    {
+      "step": 1,
+      "log_index": 6,
+      "av": 31.3,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 3,
+      "sp_after": 2,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "notes": [
+        "刷新【禳命】至4回合，恢复30.18能量"
+      ]
+    },
+    {
+      "step": 2,
+      "log_index": 8,
+      "av": 39.9,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 2,
+      "sp_after": 3,
+      "energy_after": 219.552,
+      "energy_max": 240.0,
+      "damage": 38682.205267013036,
+      "notes": [
+        "偏离和弦(+1648攻)[气氛12]",
+        "晴歌气氛值+3(含E2+2) -> 12.0/70",
+        "切分音(3层)",
+        "鎏金乐章+24.89，技能+37.33能量",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "step": 3,
+      "log_index": 10,
+      "av": 43.35,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "盛夏是灵魂的乐手",
+      "sp_before": 3,
+      "sp_after": 2,
+      "energy_after": 135.72,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "notes": [
+        "召唤「晴空乐手」贝茜，贴近海的心跳+23.89能量",
+        "战技+35.83能量",
+        "召唤「晴空乐手」啾米(2员登台，敌易伤12%)",
+        "召唤「晴空乐手」派丁(全员登台，进入【Fever】！)",
+        "【Fever】开启：晴空乐手(345.8速)与倒计时(140速)入轴，气氛值13.0"
+      ]
+    },
+    {
+      "step": 4,
+      "log_index": 12,
+      "av": 43.35,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能20.4，攻击力+64%",
+        "知更鸟•晴歌 固定回能4.3，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "step": 5,
+      "log_index": 14,
+      "av": 43.35,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "damage": 141122.21621835144,
+      "notes": [
+        "偏离和弦(+1897攻)[气氛16]",
+        "晴歌气氛值+3(含E2+2) -> 16.0/70",
+        "切分音(4层)",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(2/2)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "step": 6,
+      "log_index": 21,
+      "av": 49.36,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "damage": 814658.5143652332,
+      "after_events": [
+        "[43.35 AV] 耀嘉音·高歌，倾落华彩(零号连线)",
+        "[43.35 AV] 艾莲·利齿修剪法(零号连线)",
+        "[43.35 AV] 艾莲·冰海潜游式(零号连线·耀大)",
+        "[43.35 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+2235攻)[气氛26]",
+        "晴歌气氛值+3(含E2+2) -> 26.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 7,
+      "log_index": 25,
+      "av": 49.36,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "damage": 2806100.096867569,
+      "after_events": [
+        "[49.36 AV] 艾莲·冰海潜游式(零号连线·艾莲大)",
+        "[49.36 AV] 鲨牙布·邦布帮帮",
+        "[49.36 AV] 耀嘉音·共舞，跃动轻音(零号连线)"
+      ],
+      "notes": [
+        "偏离和弦(+2439攻)[气氛32]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 8,
+      "log_index": 28,
+      "av": 49.36,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "target": "艾莲",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_after": 8.972,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[49.36 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "step": 9,
+      "log_index": 29,
+      "av": 49.36,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 2,
+      "sp_after": 3,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "damage": 161888.75688247723,
+      "notes": [
+        "偏离和弦(+2608攻)[气氛37]",
+        "晴歌气氛值+3(含E2+2) -> 37.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 10,
+      "log_index": 32,
+      "av": 49.36,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_after": 146.58,
+      "energy_max": 240.0,
+      "damage": 3097422.654545662,
+      "notes": [
+        "偏离和弦(+2811攻)[气氛43]",
+        "晴歌气氛值+5(含E2+2) -> 43.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 11,
+      "log_index": 38,
+      "av": 68.77,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "A",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 3,
+      "sp_after": 4,
+      "energy_after": 51.020399999999995,
+      "energy_max": 140.0,
+      "damage": 84902.34587799845,
+      "after_events": [
+        "[49.36 AV] 鲨牙布·邦布帮帮",
+        "[50.00 AV] 鲨牙布·邦布帮帮",
+        "[65.33 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "偏离和弦(+125.5%暴伤)[气氛57]",
+        "晴歌气氛值+3(含E2+2) -> 57.0/70",
+        "切分音(10层)",
+        "无交互木桩 韧性击破！"
+      ]
+    },
+    {
+      "step": 12,
+      "log_index": 40,
+      "av": 72.29,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_after": 205.326,
+      "energy_max": 240.0,
+      "damage": 213862.06006311974,
+      "notes": [
+        "偏离和弦(+3421攻)[气氛61]",
+        "晴歌气氛值+3(含E2+2) -> 61.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 13,
+      "log_index": 45,
+      "av": 100.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 192.58400000000003,
+      "energy_max": 240.0,
+      "damage": 3635755.3909497494,
+      "after_events": [
+        "[94.24 AV] 晴空乐手·叽叽啾啾四重奏",
+        "[100.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 14,
+      "log_index": 49,
+      "av": 117.45,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "A",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 85.86359999999999,
+      "energy_max": 140.0,
+      "damage": 33362.08195420359,
+      "after_events": [
+        "[100.00 AV] 鲨牙布·邦布帮帮",
+        "[114.78 AV] Fever倒计时·气氛值衰减"
+      ],
+      "notes": [
+        "偏离和弦(+98.5%暴伤)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 15,
+      "log_index": 53,
+      "av": 135.46,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "虹光为你闪耀",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "damage": 0.0,
+      "after_events": [
+        "[123.16 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "战技：全队攻击力+1376.6(持续3回合)，回能34.67"
+      ]
+    },
+    {
+      "step": 16,
+      "log_index": 55,
+      "av": 135.46,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "damage": 170669.92253332556,
+      "notes": [
+        "偏离和弦(+2947攻)[气氛47]",
+        "晴歌气氛值+3(含E2+2) -> 47.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "step": 17,
+      "log_index": 61,
+      "av": 135.46,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "damage": 941443.5459066285,
+      "after_events": [
+        "[135.46 AV] 耀嘉音·高歌，倾落华彩(零号连线)",
+        "[135.46 AV] 艾莲·利齿修剪法(零号连线)",
+        "[135.46 AV] 艾莲·冰海潜游式(零号连线·耀大)",
+        "[135.46 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3184攻)[气氛54]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 18,
+      "log_index": 65,
+      "av": 135.46,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "damage": 188726.56835576275,
+      "after_events": [
+        "[135.46 AV] 艾莲·冰海潜游式(零号连线·艾莲大)",
+        "[135.46 AV] 鲨牙布·邦布帮帮",
+        "[135.46 AV] 耀嘉音·共舞，跃动轻音(零号连线)"
+      ],
+      "notes": [
+        "偏离和弦(+3387攻)[气氛60]",
+        "晴歌气氛值+3(含E2+2) -> 60.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 19,
+      "log_index": 67,
+      "av": 135.46,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "damage": 3354203.002271811,
+      "notes": [
+        "偏离和弦(+3522攻)[气氛64]",
+        "晴歌气氛值+3(含E2+2) -> 64.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 20,
+      "log_index": 72,
+      "av": 145.13,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "target": "艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[135.46 AV] 鲨牙布·邦布帮帮",
+        "[145.13 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "step": 21,
+      "log_index": 75,
+      "av": 145.13,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 146.58,
+      "energy_max": 240.0,
+      "damage": 3555145.9288254185,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+5(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 22,
+      "log_index": 79,
+      "av": 154.46,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[145.13 AV] 鲨牙布·邦布帮帮",
+        "[150.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "刷新【禳命】至4回合，恢复31.74能量"
+      ]
+    },
+    {
+      "step": 23,
+      "log_index": 82,
+      "av": 167.68,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能48.0，攻击力+64%",
+        "知更鸟•晴歌 固定回能28.0，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "step": 24,
+      "log_index": 83,
+      "av": 167.68,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+24.01能量"
+      ]
+    },
+    {
+      "step": 25,
+      "log_index": 85,
+      "av": 167.68,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "damage": 201360.70391153832,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "step": 26,
+      "log_index": 94,
+      "av": 170.93,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "damage": 1216830.5065174617,
+      "after_events": [
+        "[167.68 AV] 耀嘉音·高歌，倾落华彩(零号连线)",
+        "[167.68 AV] 艾莲·利齿修剪法(零号连线)",
+        "[167.68 AV] 艾莲·冰海潜游式(零号连线·耀大)",
+        "[167.68 AV] 鲨牙布·邦布帮帮",
+        "[167.68 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 27,
+      "log_index": 98,
+      "av": 170.93,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "damage": 4028254.1809082543,
+      "after_events": [
+        "[170.93 AV] 艾莲·冰海潜游式(零号连线·艾莲大)",
+        "[170.93 AV] 鲨牙布·邦布帮帮",
+        "[170.93 AV] 耀嘉音·共舞，跃动轻音(零号连线)"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 28,
+      "log_index": 100,
+      "av": 170.93,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "damage": 202779.7237082237,
+      "after_events": [
+        "[170.93 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 29,
+      "log_index": 103,
+      "av": 191.46,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "A",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 46.0428,
+      "energy_max": 140.0,
+      "damage": 34080.93932697365,
+      "after_events": [
+        "[186.21 AV] Fever倒计时·气氛值衰减"
+      ],
+      "notes": [
+        "偏离和弦(+98.5%暴伤)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 30,
+      "log_index": 107,
+      "av": 199.89,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 205.326,
+      "energy_max": 240.0,
+      "damage": 171872.6596814831,
+      "after_events": [
+        "[196.59 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "偏离和弦(+2947攻)[气氛47]",
+        "晴歌气氛值+3(含E2+2) -> 47.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 31,
+      "log_index": 111,
+      "av": 225.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 105.152,
+      "energy_max": 240.0,
+      "damage": 3417339.5704004257,
+      "after_events": [
+        "[200.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3116攻)[气氛52]",
+        "晴歌气氛值+3(含E2+2) -> 52.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 32,
+      "log_index": 116,
+      "av": 225.51,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "target": "艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[225.00 AV] 鲨牙布·邦布帮帮",
+        "[225.51 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "step": 33,
+      "log_index": 119,
+      "av": 225.51,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 186.012,
+      "energy_max": 240.0,
+      "damage": 3398449.511100744,
+      "notes": [
+        "偏离和弦(+3488攻)[气氛63]",
+        "晴歌气氛值+5(含E2+2) -> 63.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 34,
+      "log_index": 122,
+      "av": 240.15,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "A",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 88.35239999999999,
+      "energy_max": 140.0,
+      "damage": 36167.466250226746,
+      "after_events": [
+        "[225.51 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 35,
+      "log_index": 128,
+      "av": 263.07,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "虹光为你闪耀",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "damage": 0.0,
+      "after_events": [
+        "[250.00 AV] 鲨牙布·邦布帮帮",
+        "[254.42 AV] 晴空乐手·叽叽啾啾四重奏",
+        "[257.64 AV] Fever倒计时·气氛值衰减"
+      ],
+      "notes": [
+        "战技：全队攻击力+1376.6(持续3回合)，回能34.67"
+      ]
+    },
+    {
+      "step": 36,
+      "log_index": 130,
+      "av": 263.07,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "damage": 161080.1830962434,
+      "notes": [
+        "偏离和弦(+2676攻)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "step": 37,
+      "log_index": 136,
+      "av": 263.07,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "damage": 941443.5459066285,
+      "after_events": [
+        "[263.07 AV] 耀嘉音·高歌，倾落华彩(零号连线)",
+        "[263.07 AV] 艾莲·利齿修剪法(零号连线)",
+        "[263.07 AV] 艾莲·冰海潜游式(零号连线·耀大)",
+        "[263.07 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3184攻)[气氛54]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "step": 38,
+      "log_index": 140,
+      "av": 263.07,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "damage": 194227.33745924244,
+      "after_events": [
+        "[263.07 AV] 艾莲·冰海潜游式(零号连线·艾莲大)",
+        "[263.07 AV] 鲨牙布·邦布帮帮",
+        "[263.07 AV] 耀嘉音·共舞，跃动轻音(零号连线)"
+      ],
+      "notes": [
+        "偏离和弦(+3522攻)[气氛64]",
+        "晴歌气氛值+3(含E2+2) -> 64.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "step": 39,
+      "log_index": 142,
+      "av": 263.07,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "damage": 3487057.6802239814,
+      "notes": [
+        "偏离和弦(+3658攻)[气氛68]",
+        "晴歌气氛值+3(含E2+2) -> 68.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 40,
+      "log_index": 147,
+      "av": 277.15,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "E",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[263.07 AV] 鲨牙布·邦布帮帮",
+        "[276.40 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "刷新【禳命】至4回合，恢复34.23能量"
+      ]
+    },
+    {
+      "step": 41,
+      "log_index": 149,
+      "av": 277.15,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能48.0，攻击力+64%",
+        "知更鸟•晴歌 固定回能28.0，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "step": 42,
+      "log_index": 151,
+      "av": 295.28,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+24.01能量"
+      ]
+    },
+    {
+      "step": 43,
+      "log_index": 154,
+      "av": 300.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "damage": 201360.70391153832,
+      "after_events": [
+        "[300.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "step": 44,
+      "log_index": 160,
+      "av": 300.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 212.30000000000004,
+      "energy_max": 240.0,
+      "damage": 4028254.1809082543,
+      "after_events": [
+        "[300.00 AV] 耀嘉音·高歌，倾落华彩(零号连线)",
+        "[300.00 AV] 艾莲·利齿修剪法(零号连线)",
+        "[300.00 AV] 艾莲·冰海潜游式(零号连线·耀大)",
+        "[300.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 45,
+      "log_index": 165,
+      "av": 300.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "target": "艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "damage": 0.0,
+      "after_events": [
+        "[300.00 AV] 鲨牙布·邦布帮帮",
+        "[300.00 AV] 晴空乐手·叽叽啾啾四重奏"
+      ],
+      "notes": [
+        "拉条艾莲 100%，固定回能21.1，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "step": 46,
+      "log_index": 169,
+      "av": 300.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "Q",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "damage": 1216830.5065174617,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+5(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，触发拉条10%(1/2)但行动前AV为0无效"
+      ]
+    },
+    {
+      "step": 47,
+      "log_index": 173,
+      "av": 300.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "damage": 4028254.1809082543,
+      "after_events": [
+        "[300.00 AV] 艾莲·冰海潜游式(零号连线·艾莲大)",
+        "[300.00 AV] 鲨牙布·邦布帮帮",
+        "[300.00 AV] 耀嘉音·共舞，跃动轻音(零号连线)"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "step": 48,
+      "log_index": 175,
+      "av": 300.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action": "强A",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "damage": 202779.7237082237,
+      "after_events": [
+        "[300.00 AV] 鲨牙布·邦布帮帮"
+      ],
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "index": 1,
+      "av": 0.0,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "technique",
+      "skill_name": "我们自成旋律(秘技)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 70.0,
+      "energy_after": 70.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+49.0%暴伤)[气氛6]",
+        "晴歌行动提前20%，气氛值+6(当前6)，全队增伤+30%"
+      ]
+    },
+    {
+      "index": 2,
+      "av": 0.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "technique",
+      "skill_name": "凶煞•劾压鬼物(秘技)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 107.332,
+      "energy_after": 107.332,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "木桩攻击力-25%（无交互木桩不影响输出）"
+      ]
+    },
+    {
+      "index": 3,
+      "av": 0.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "technique",
+      "skill_name": "狩猎巡游(秘技)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 120.0,
+      "energy_after": 133.144,
+      "energy_max": 240.0,
+      "total_damage": 13020.542350106187,
+      "notes": [
+        "进战秘技：+3咬合力(当前6/6)，+13.14能量",
+        "偏离和弦(+1490攻)[气氛7]",
+        "切分音(1层·秘技后)"
+      ]
+    },
+    {
+      "index": 4,
+      "av": 0.0,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "technique",
+      "skill_name": "游梦序曲(自动战技)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 120.0,
+      "energy_after": 157.332,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "秘技自动战技：全队攻击力+1210.2(持续3回合)，回能37.33"
+      ]
+    },
+    {
+      "index": 5,
+      "av": 31.3,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 107.332,
+      "energy_after": 109.82079999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+1521攻)[气氛8]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 6,
+      "av": 31.3,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 3,
+      "sp_after": 2,
+      "energy_before": 109.82079999999999,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "刷新【禳命】至4回合，恢复30.18能量"
+      ]
+    },
+    {
+      "index": 7,
+      "av": 39.9,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 140.0,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+1553攻)[气氛9]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复0.00能量"
+      ]
+    },
+    {
+      "index": 8,
+      "av": 39.9,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 2,
+      "sp_after": 3,
+      "energy_before": 157.332,
+      "energy_after": 219.552,
+      "energy_max": 240.0,
+      "total_damage": 38682.205267013036,
+      "notes": [
+        "偏离和弦(+1648攻)[气氛12]",
+        "晴歌气氛值+3(含E2+2) -> 12.0/70",
+        "切分音(3层)",
+        "鎏金乐章+24.89，技能+37.33能量",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 9,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 140.0,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+1680攻)[气氛13]",
+        "治疗 知更鸟•晴歌 与 艾莲，藿藿A6恢复0.00能量"
+      ]
+    },
+    {
+      "index": 10,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "skill",
+      "skill_name": "盛夏是灵魂的乐手",
+      "sp_before": 3,
+      "sp_after": 2,
+      "energy_before": 76.0,
+      "energy_after": 135.72,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "召唤「晴空乐手」贝茜，贴近海的心跳+23.89能量",
+        "战技+35.83能量",
+        "召唤「晴空乐手」啾米(2员登台，敌易伤12%)",
+        "召唤「晴空乐手」派丁(全员登台，进入【Fever】！)",
+        "【Fever】开启：晴空乐手(345.8速)与倒计时(140速)入轴，气氛值13.0"
+      ]
+    },
+    {
+      "index": 11,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 2.4888,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 12,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 2.4888,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能20.4，攻击力+64%",
+        "知更鸟•晴歌 固定回能4.3，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "index": 13,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 8.710799999999999,
+      "energy_after": 11.1996,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 14,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "total_damage": 141122.21621835144,
+      "notes": [
+        "偏离和弦(+1897攻)[气氛16]",
+        "晴歌气氛值+3(含E2+2) -> 16.0/70",
+        "切分音(4层)",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(2/2)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "index": 15,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "高歌，倾落华彩(零号连线)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 6.2219999999999995,
+      "energy_after": 68.44200000000001,
+      "energy_max": 240.0,
+      "total_damage": 131029.97326688922,
+      "notes": [
+        "偏离和弦(+1931攻)[气氛17]",
+        "切分音(6层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 16,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "利齿修剪法(零号连线)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 181.144,
+      "energy_after": 207.43200000000002,
+      "energy_max": 240.0,
+      "total_damage": 209832.80552914608,
+      "notes": [
+        "偏离和弦(+2032攻)[气氛20]",
+        "晴歌气氛值+3(含E2+2) -> 20.0/70",
+        "切分音(8层)"
+      ]
+    },
+    {
+      "index": 17,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·耀大)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 207.43200000000002,
+      "energy_after": 233.72000000000003,
+      "energy_max": 240.0,
+      "total_damage": 2347964.6257027085,
+      "notes": [
+        "偏离和弦(+2066攻)[气氛21]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 18,
+      "av": 43.35,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 611255.0281183684,
+      "notes": [
+        "偏离和弦(+2100攻)[气氛22]",
+        "切分音(10层)",
+        "艾莲恢复6.28能量"
+      ]
+    },
+    {
+      "index": 19,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 11.1996,
+      "energy_after": 13.688400000000001,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+74.5%暴伤)[气氛23]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 20,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 13.688400000000001,
+      "energy_after": 16.177200000000003,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 21,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "total_damage": 814658.5143652332,
+      "notes": [
+        "偏离和弦(+2235攻)[气氛26]",
+        "晴歌气氛值+3(含E2+2) -> 26.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 22,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·艾莲大)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 6.572,
+      "energy_after": 32.86,
+      "energy_max": 240.0,
+      "total_damage": 2682027.305426891,
+      "notes": [
+        "偏离和弦(+2269攻)[气氛27]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 23,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 642344.0870294225,
+      "notes": [
+        "偏离和弦(+2303攻)[气氛28]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 24,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "共舞，跃动轻音(零号连线)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 68.44200000000001,
+      "energy_after": 80.88600000000001,
+      "energy_max": 240.0,
+      "total_damage": 171884.9550844038,
+      "notes": [
+        "偏离和弦(+2405攻)[气氛31]",
+        "晴歌气氛值+3(含E2+2) -> 31.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 25,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 39.432,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "total_damage": 2806100.096867569,
+      "notes": [
+        "偏离和弦(+2439攻)[气氛32]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 26,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 669303.5715930663,
+      "notes": [
+        "偏离和弦(+2472攻)[气氛33]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 27,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 16.177200000000003,
+      "energy_after": 18.666,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+91.0%暴伤)[气氛34]",
+        "治疗 知更鸟•晴歌 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 28,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "sp_before": 2,
+      "sp_after": 2,
+      "energy_before": 3.0,
+      "energy_after": 8.972,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "index": 29,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 2,
+      "sp_after": 3,
+      "energy_before": 80.88600000000001,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "total_damage": 161888.75688247723,
+      "notes": [
+        "偏离和弦(+2608攻)[气氛37]",
+        "晴歌气氛值+3(含E2+2) -> 37.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 30,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "passive",
+      "skill_name": "E1·回合开始回复咬合力",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 120.292,
+      "energy_after": 120.292,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "咬合力 3 -> 6/6",
+        "艾莲潜水状态(E1·回合开始)：咬合力溢出1点，触发拉条10%(1/2)但行动前AV为0无效"
+      ]
+    },
+    {
+      "index": 31,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 18.666,
+      "energy_after": 21.154799999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+97.0%暴伤)[气氛38]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 32,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 120.292,
+      "energy_after": 146.58,
+      "energy_max": 240.0,
+      "total_damage": 3097422.654545662,
+      "notes": [
+        "偏离和弦(+2811攻)[气氛43]",
+        "晴歌气氛值+5(含E2+2) -> 43.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 33,
+      "av": 49.36,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 744290.2053601427,
+      "notes": [
+        "偏离和弦(+2913攻)[气氛46]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 34,
+      "av": 50.0,
+      "delta_av": 0.64,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 614707.8968602498,
+      "notes": [
+        "偏离和弦(+3014攻)[气氛49]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 35,
+      "av": 65.33,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 21.154799999999998,
+      "energy_after": 23.643599999999996,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+115.0%暴伤)[气氛50]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 36,
+      "av": 65.33,
+      "delta_av": 15.33,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 2302104.3512690333,
+      "notes": [
+        "偏离和弦(+119.5%暴伤)[气氛53]",
+        "晴歌气氛值+3(含E2+2) -> 53.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 37,
+      "av": 68.77,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 3,
+      "sp_after": 3,
+      "energy_before": 23.643599999999996,
+      "energy_after": 26.132399999999993,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+121.0%暴伤)[气氛54]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 38,
+      "av": 68.77,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 3,
+      "sp_after": 4,
+      "energy_before": 26.132399999999993,
+      "energy_after": 51.020399999999995,
+      "energy_max": 140.0,
+      "total_damage": 84902.34587799845,
+      "notes": [
+        "偏离和弦(+125.5%暴伤)[气氛57]",
+        "晴歌气氛值+3(含E2+2) -> 57.0/70",
+        "切分音(10层)",
+        "无交互木桩 韧性击破！"
+      ]
+    },
+    {
+      "index": 39,
+      "av": 72.29,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 51.020399999999995,
+      "energy_after": 53.50919999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+127.0%暴伤)[气氛58]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 40,
+      "av": 72.29,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_before": 143.106,
+      "energy_after": 205.326,
+      "energy_max": 240.0,
+      "total_damage": 213862.06006311974,
+      "notes": [
+        "偏离和弦(+3421攻)[气氛61]",
+        "晴歌气氛值+3(含E2+2) -> 61.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 41,
+      "av": 94.24,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 53.50919999999999,
+      "energy_after": 55.99799999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+133.0%暴伤)[气氛62]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 42,
+      "av": 94.24,
+      "delta_av": 21.95,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 1350964.0343641636,
+      "notes": [
+        "偏离和弦(+137.5%暴伤)[气氛65]",
+        "晴歌气氛值+3(含E2+2) -> 65.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 43,
+      "av": 100.0,
+      "delta_av": 5.76,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 804078.9056625635,
+      "notes": [
+        "偏离和弦(+3658攻)[气氛68]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量",
+        "艾莲潜水状态(鲨牙布·用餐礼仪)：咬合力溢出1点，行动提前10%(1/2)",
+        "艾莲潜水状态(艾莲E2·鲨牙布)：咬合力溢出1点，行动提前10%(2/2)"
+      ]
+    },
+    {
+      "index": 44,
+      "av": 100.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 55.99799999999999,
+      "energy_after": 58.48679999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+143.5%暴伤)[气氛69]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 45,
+      "av": 100.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 166.29600000000002,
+      "energy_after": 192.58400000000003,
+      "energy_max": 240.0,
+      "total_damage": 3635755.3909497494,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 46,
+      "av": 100.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 817967.2676316934,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 47,
+      "av": 114.78,
+      "delta_av": 14.78,
+      "actor_id": "__robins_countdown__",
+      "actor_name": "Fever倒计时",
+      "action_kind": "countdown",
+      "skill_name": "气氛值衰减",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 0.0,
+      "notes": [
+        "气氛值 -35.0 (70.0 -> 35.0)"
+      ]
+    },
+    {
+      "index": 48,
+      "av": 117.45,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 58.48679999999999,
+      "energy_after": 60.975599999999986,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+94.0%暴伤)[气氛36]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 49,
+      "av": 117.45,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 60.975599999999986,
+      "energy_after": 85.86359999999999,
+      "energy_max": 140.0,
+      "total_damage": 33362.08195420359,
+      "notes": [
+        "偏离和弦(+98.5%暴伤)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 50,
+      "av": 123.16,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 85.86359999999999,
+      "energy_after": 88.35239999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+100.0%暴伤)[气氛40]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 51,
+      "av": 123.16,
+      "delta_av": 5.71,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 1330029.9870924137,
+      "notes": [
+        "偏离和弦(+104.5%暴伤)[气氛43]",
+        "晴歌气氛值+3(含E2+2) -> 43.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 52,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 88.35239999999999,
+      "energy_after": 90.84119999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+106.0%暴伤)[气氛44]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 53,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "skill",
+      "skill_name": "虹光为你闪耀",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_before": 205.326,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "战技：全队攻击力+1376.6(持续3回合)，回能34.67"
+      ]
+    },
+    {
+      "index": 54,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 90.84119999999999,
+      "energy_after": 93.32999999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 55,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "total_damage": 170669.92253332556,
+      "notes": [
+        "偏离和弦(+2947攻)[气氛47]",
+        "晴歌气氛值+3(含E2+2) -> 47.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "index": 56,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "高歌，倾落华彩(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 6.2219999999999995,
+      "energy_after": 68.44200000000001,
+      "energy_max": 240.0,
+      "total_damage": 173116.53978323773,
+      "notes": [
+        "偏离和弦(+2980攻)[气氛48]",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 57,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "利齿修剪法(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 199.15600000000003,
+      "energy_after": 225.44400000000005,
+      "energy_max": 240.0,
+      "total_damage": 259326.95088493818,
+      "notes": [
+        "偏离和弦(+3082攻)[气氛51]",
+        "晴歌气氛值+3(含E2+2) -> 51.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 58,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·耀大)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 225.44400000000005,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 3060300.8018190945,
+      "notes": [
+        "偏离和弦(+3116攻)[气氛52]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 59,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 706973.4810473511,
+      "notes": [
+        "偏离和弦(+3150攻)[气氛53]",
+        "切分音(10层)",
+        "艾莲恢复0.00能量",
+        "艾莲潜水状态(鲨牙布·用餐礼仪)：咬合力溢出1点，行动提前10%(2/2)"
+      ]
+    },
+    {
+      "index": 60,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 93.32999999999998,
+      "energy_after": 95.81879999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 61,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "total_damage": 941443.5459066285,
+      "notes": [
+        "偏离和弦(+3184攻)[气氛54]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 62,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·艾莲大)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 6.572,
+      "energy_after": 32.86,
+      "energy_max": 240.0,
+      "total_damage": 3148876.570649866,
+      "notes": [
+        "偏离和弦(+3218攻)[气氛55]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 63,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 725454.5064406219,
+      "notes": [
+        "偏离和弦(+3251攻)[气氛56]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 64,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "共舞，跃动轻音(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 68.44200000000001,
+      "energy_after": 80.88600000000001,
+      "energy_max": 240.0,
+      "total_damage": 204923.58386980087,
+      "notes": [
+        "偏离和弦(+3285攻)[气氛57]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 65,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_before": 80.88600000000001,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "total_damage": 188726.56835576275,
+      "notes": [
+        "偏离和弦(+3387攻)[气氛60]",
+        "晴歌气氛值+3(含E2+2) -> 60.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 66,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 95.81879999999998,
+      "energy_after": 98.30759999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+131.5%暴伤)[气氛61]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 67,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 39.432,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "total_damage": 3354203.002271811,
+      "notes": [
+        "偏离和弦(+3522攻)[气氛64]",
+        "晴歌气氛值+3(含E2+2) -> 64.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 68,
+      "av": 135.46,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 766818.1199484976,
+      "notes": [
+        "偏离和弦(+3556攻)[气氛65]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 69,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 98.30759999999998,
+      "energy_after": 100.79639999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+139.0%暴伤)[气氛66]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 70,
+      "av": 145.13,
+      "delta_av": 9.67,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 2949950.40111867,
+      "notes": [
+        "偏离和弦(+143.5%暴伤)[气氛69]",
+        "晴歌气氛值+3(含E2+2) -> 69.0/70",
+        "切分音(10层)",
+        "晴歌恢复17.36能量"
+      ]
+    },
+    {
+      "index": 71,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 100.79639999999998,
+      "energy_after": 103.28519999999997,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 知更鸟•晴歌 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 72,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "index": 73,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "passive",
+      "skill_name": "E1·回合开始回复咬合力",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 120.292,
+      "energy_after": 120.292,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "咬合力 2 -> 6/6"
+      ]
+    },
+    {
+      "index": 74,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 103.28519999999997,
+      "energy_after": 105.77399999999997,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 75,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 120.292,
+      "energy_after": 146.58,
+      "energy_max": 240.0,
+      "total_damage": 3555145.9288254185,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+5(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 76,
+      "av": 145.13,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 800742.5582621925,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 77,
+      "av": 150.0,
+      "delta_av": 4.87,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 800742.5582621925,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 78,
+      "av": 154.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 105.77399999999997,
+      "energy_after": 108.26279999999997,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 79,
+      "av": 154.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_before": 108.26279999999997,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "刷新【禳命】至4回合，恢复31.74能量"
+      ]
+    },
+    {
+      "index": 80,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 140.0,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复0.00能量"
+      ]
+    },
+    {
+      "index": 81,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 2.4888,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 82,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 2.4888,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能48.0，攻击力+64%",
+        "知更鸟•晴歌 固定回能28.0，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "index": 83,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_before": 191.106,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+24.01能量"
+      ]
+    },
+    {
+      "index": 84,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 8.710799999999999,
+      "energy_after": 11.1996,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 85,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "total_damage": 201360.70391153832,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "index": 86,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "高歌，倾落华彩(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 6.2219999999999995,
+      "energy_after": 68.44200000000001,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 87,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "利齿修剪法(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 207.72400000000002,
+      "energy_after": 234.01200000000003,
+      "energy_max": 240.0,
+      "total_damage": 341223.4197793787,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+5(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(零号连线普攻·额外)：咬合力溢出1点，行动提前10%(2/2)"
+      ]
+    },
+    {
+      "index": 88,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·耀大)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 234.01200000000003,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 89,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复0.00能量"
+      ]
+    },
+    {
+      "index": 90,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 11.1996,
+      "energy_after": 13.688400000000001,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 91,
+      "av": 167.68,
+      "delta_av": 0.0,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 3250885.6955961967,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 92,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 13.688400000000001,
+      "energy_after": 16.177200000000003,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 93,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 16.177200000000003,
+      "energy_after": 18.666,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 94,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "total_damage": 1216830.5065174617,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 95,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·艾莲大)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 6.572,
+      "energy_after": 32.86,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 96,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 97,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "共舞，跃动轻音(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 68.44200000000001,
+      "energy_after": 80.88600000000001,
+      "energy_max": 240.0,
+      "total_damage": 224980.92817313387,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 98,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 39.432,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 99,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 100,
+      "av": 170.93,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 80.88600000000001,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 101,
+      "av": 186.21,
+      "delta_av": 15.28,
+      "actor_id": "__robins_countdown__",
+      "actor_name": "Fever倒计时",
+      "action_kind": "countdown",
+      "skill_name": "气氛值衰减",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 0.0,
+      "notes": [
+        "气氛值 -35.0 (70.0 -> 35.0)"
+      ]
+    },
+    {
+      "index": 102,
+      "av": 191.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 18.666,
+      "energy_after": 21.154799999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+94.0%暴伤)[气氛36]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 103,
+      "av": 191.46,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 21.154799999999998,
+      "energy_after": 46.0428,
+      "energy_max": 140.0,
+      "total_damage": 34080.93932697365,
+      "notes": [
+        "偏离和弦(+98.5%暴伤)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 104,
+      "av": 196.59,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 46.0428,
+      "energy_after": 48.5316,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+100.0%暴伤)[气氛40]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 105,
+      "av": 196.59,
+      "delta_av": 5.13,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 2935558.7360863136,
+      "notes": [
+        "偏离和弦(+104.5%暴伤)[气氛43]",
+        "晴歌气氛值+3(含E2+2) -> 43.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 106,
+      "av": 199.89,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 48.5316,
+      "energy_after": 51.020399999999995,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+106.0%暴伤)[气氛44]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 107,
+      "av": 199.89,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 143.106,
+      "energy_after": 205.326,
+      "energy_max": 240.0,
+      "total_damage": 171872.6596814831,
+      "notes": [
+        "偏离和弦(+2947攻)[气氛47]",
+        "晴歌气氛值+3(含E2+2) -> 47.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 108,
+      "av": 200.0,
+      "delta_av": 0.11,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 758226.2925474053,
+      "notes": [
+        "偏离和弦(+2980攻)[气氛48]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量",
+        "艾莲潜水状态(艾莲E2·鲨牙布)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 109,
+      "av": 225.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "passive",
+      "skill_name": "E1·回合开始回复咬合力",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 78.864,
+      "energy_after": 78.864,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "艾莲潜水状态(E1·回合开始)：咬合力溢出1点，触发拉条10%(2/2)但行动前AV为0无效"
+      ]
+    },
+    {
+      "index": 110,
+      "av": 225.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 51.020399999999995,
+      "energy_after": 53.50919999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+113.5%暴伤)[气氛49]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 111,
+      "av": 225.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 78.864,
+      "energy_after": 105.152,
+      "energy_max": 240.0,
+      "total_damage": 3417339.5704004257,
+      "notes": [
+        "偏离和弦(+3116攻)[气氛52]",
+        "晴歌气氛值+3(含E2+2) -> 52.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 112,
+      "av": 225.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 789681.0522037135,
+      "notes": [
+        "偏离和弦(+3150攻)[气氛53]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 113,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 53.50919999999999,
+      "energy_after": 55.99799999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+121.0%暴伤)[气氛54]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 114,
+      "av": 225.51,
+      "delta_av": 0.51,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 2404007.155758597,
+      "notes": [
+        "偏离和弦(+125.5%暴伤)[气氛57]",
+        "晴歌气氛值+3(含E2+2) -> 57.0/70",
+        "切分音(10层)",
+        "晴歌恢复19.25能量"
+      ]
+    },
+    {
+      "index": 115,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 55.99799999999999,
+      "energy_after": 58.48679999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 知更鸟•晴歌 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 116,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "拉条艾莲 100%，固定回能48.0，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "index": 117,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "passive",
+      "skill_name": "E1·回合开始回复咬合力",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 159.724,
+      "energy_after": 159.724,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "咬合力 2 -> 6/6"
+      ]
+    },
+    {
+      "index": 118,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 58.48679999999999,
+      "energy_after": 60.975599999999986,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+127.0%暴伤)[气氛58]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 119,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 159.724,
+      "energy_after": 186.012,
+      "energy_max": 240.0,
+      "total_damage": 3398449.511100744,
+      "notes": [
+        "偏离和弦(+3488攻)[气氛63]",
+        "晴歌气氛值+5(含E2+2) -> 63.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 120,
+      "av": 225.51,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 790424.0468551952,
+      "notes": [
+        "偏离和弦(+3590攻)[气氛66]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 121,
+      "av": 240.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 60.975599999999986,
+      "energy_after": 63.46439999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+140.5%暴伤)[气氛67]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 122,
+      "av": 240.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "basic",
+      "skill_name": "令旗•征风召雨",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 63.46439999999998,
+      "energy_after": 88.35239999999999,
+      "energy_max": 140.0,
+      "total_damage": 36167.466250226746,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 123,
+      "av": 250.0,
+      "delta_av": 9.85,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 817967.2676316934,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 124,
+      "av": 254.42,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 88.35239999999999,
+      "energy_after": 90.84119999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 125,
+      "av": 254.42,
+      "delta_av": 4.42,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 2156145.4208101267,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 126,
+      "av": 257.64,
+      "delta_av": 3.22,
+      "actor_id": "__robins_countdown__",
+      "actor_name": "Fever倒计时",
+      "action_kind": "countdown",
+      "skill_name": "气氛值衰减",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 0.0,
+      "notes": [
+        "气氛值 -35.0 (70.0 -> 35.0)"
+      ]
+    },
+    {
+      "index": 127,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 90.84119999999999,
+      "energy_after": 93.32999999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+94.0%暴伤)[气氛36]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 128,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "skill",
+      "skill_name": "虹光为你闪耀",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_before": 205.326,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "战技：全队攻击力+1376.6(持续3回合)，回能34.67"
+      ]
+    },
+    {
+      "index": 129,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 93.32999999999998,
+      "energy_after": 95.81879999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 130,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "total_damage": 161080.1830962434,
+      "notes": [
+        "偏离和弦(+2676攻)[气氛39]",
+        "晴歌气氛值+3(含E2+2) -> 39.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "index": 131,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "高歌，倾落华彩(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 6.2219999999999995,
+      "energy_after": 68.44200000000001,
+      "energy_max": 240.0,
+      "total_damage": 163394.70033845108,
+      "notes": [
+        "偏离和弦(+2710攻)[气氛40]",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 132,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "利齿修剪法(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 199.156,
+      "energy_after": 225.44400000000002,
+      "energy_max": 240.0,
+      "total_damage": 245014.86681216446,
+      "notes": [
+        "偏离和弦(+2879攻)[气氛45]",
+        "晴歌气氛值+5(含E2+2) -> 45.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(零号连线普攻·额外)：咬合力溢出1点，行动提前10%(2/2)"
+      ]
+    },
+    {
+      "index": 133,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·耀大)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 225.44400000000002,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 2945514.554606135,
+      "notes": [
+        "偏离和弦(+2980攻)[气氛48]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 134,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 694896.3729398011,
+      "notes": [
+        "偏离和弦(+3082攻)[气氛51]",
+        "切分音(10层)",
+        "艾莲恢复0.00能量"
+      ]
+    },
+    {
+      "index": 135,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 95.81879999999998,
+      "energy_after": 98.30759999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 136,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "total_damage": 941443.5459066285,
+      "notes": [
+        "偏离和弦(+3184攻)[气氛54]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 137,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·艾莲大)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 6.572,
+      "energy_after": 32.86,
+      "energy_max": 240.0,
+      "total_damage": 3208731.1783285774,
+      "notes": [
+        "偏离和弦(+3285攻)[气氛57]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 138,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 750803.0501232274,
+      "notes": [
+        "偏离和弦(+3387攻)[气氛60]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 139,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "共舞，跃动轻音(零号连线)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 68.44200000000001,
+      "energy_after": 80.88600000000001,
+      "energy_max": 240.0,
+      "total_damage": 210898.747615873,
+      "notes": [
+        "偏离和弦(+3421攻)[气氛61]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 140,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_before": 80.88600000000001,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "total_damage": 194227.33745924244,
+      "notes": [
+        "偏离和弦(+3522攻)[气氛64]",
+        "晴歌气氛值+3(含E2+2) -> 64.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    },
+    {
+      "index": 141,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 98.30759999999998,
+      "energy_after": 100.79639999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+137.5%暴伤)[气氛65]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 142,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 39.432,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "total_damage": 3487057.6802239814,
+      "notes": [
+        "偏离和弦(+3658攻)[气氛68]",
+        "晴歌气氛值+3(含E2+2) -> 68.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 143,
+      "av": 263.07,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 793842.1404004951,
+      "notes": [
+        "偏离和弦(+3692攻)[气氛69]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 144,
+      "av": 276.4,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 100.79639999999998,
+      "energy_after": 103.28519999999997,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 145,
+      "av": 276.4,
+      "delta_av": 13.33,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 3268695.7062406284,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "晴歌恢复23.89能量"
+      ]
+    },
+    {
+      "index": 146,
+      "av": 277.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 103.28519999999997,
+      "energy_after": 105.77399999999997,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "女武神4pc触发【甘霖】(+6%速/+15%全队暴伤)",
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 147,
+      "av": 277.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "skill",
+      "skill_name": "灵符•保命护身",
+      "sp_before": 5,
+      "sp_after": 4,
+      "energy_before": 105.77399999999997,
+      "energy_after": 140.0,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "刷新【禳命】至4回合，恢复34.23能量"
+      ]
+    },
+    {
+      "index": 148,
+      "av": 277.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 0.0,
+      "energy_after": 2.4888,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 藿藿 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 149,
+      "av": 277.15,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "ultra",
+      "skill_name": "尾巴•遣神役鬼",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 2.4888,
+      "energy_after": 8.710799999999999,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "艾莲 固定回能48.0，攻击力+64%",
+        "耀嘉音 固定回能48.0，攻击力+64%",
+        "知更鸟•晴歌 固定回能28.0，攻击力+40%",
+        "刷新【禳命】至4回合"
+      ]
+    },
+    {
+      "index": 150,
+      "av": 295.28,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 4,
+      "sp_after": 4,
+      "energy_before": 8.710799999999999,
+      "energy_after": 11.1996,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 151,
+      "av": 295.28,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 4,
+      "sp_after": 5,
+      "energy_before": 191.106,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+24.01能量"
+      ]
+    },
+    {
+      "index": 152,
+      "av": 300.0,
+      "delta_av": 4.72,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 153,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 11.1996,
+      "energy_after": 13.688400000000001,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 耀嘉音 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 154,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "ultra",
+      "skill_name": "星夜的安可曲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 6.2219999999999995,
+      "energy_max": 240.0,
+      "total_damage": 201360.70391153832,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "舞！舞！舞！：我方全体行动提前24%",
+        "翔鹰4pc：自身行动提前25%"
+      ]
+    },
+    {
+      "index": 155,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "高歌，倾落华彩(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 6.2219999999999995,
+      "energy_after": 68.44200000000001,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，行动提前10%(1/2)"
+      ]
+    },
+    {
+      "index": 156,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "利齿修剪法(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 126.864,
+      "energy_after": 153.15200000000002,
+      "energy_max": 240.0,
+      "total_damage": 341223.4197793787,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(零号连线普攻·额外)：咬合力溢出1点，行动提前10%(2/2)"
+      ]
+    },
+    {
+      "index": 157,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·耀大)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 153.15200000000002,
+      "energy_after": 179.44000000000003,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 158,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 159,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 13.688400000000001,
+      "energy_after": 16.177200000000003,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 160,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 186.01200000000003,
+      "energy_after": 212.30000000000004,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 161,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 162,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 16.177200000000003,
+      "energy_after": 18.666,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 晴空乐手 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 163,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "__robins_servant__",
+      "actor_name": "晴空乐手",
+      "action_kind": "memo_skill",
+      "skill_name": "叽叽啾啾四重奏",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 3508640.7871755594,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "晴歌恢复19.25能量"
+      ]
+    },
+    {
+      "index": 164,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 18.666,
+      "energy_after": 21.154799999999998,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 知更鸟•晴歌 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 165,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1512",
+      "actor_name": "知更鸟•晴歌",
+      "action_kind": "ultra",
+      "skill_name": "跃入这片蔚蓝狂想 -> 艾莲",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 5.9719999999999995,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "拉条艾莲 100%，固定回能21.1，赋予【特邀嘉宾】2回合"
+      ]
+    },
+    {
+      "index": 166,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "passive",
+      "skill_name": "E1·回合开始回复咬合力",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 240.0,
+      "energy_after": 240.0,
+      "energy_max": 240.0,
+      "total_damage": 0.0,
+      "notes": [
+        "咬合力 2 -> 6/6"
+      ]
+    },
+    {
+      "index": 167,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(回合开始)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 21.154799999999998,
+      "energy_after": 23.643599999999996,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "偏离和弦(+145.0%暴伤)[气氛70]",
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 168,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1217",
+      "actor_name": "藿藿",
+      "action_kind": "talent",
+      "skill_name": "禳命触发(终结技)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 23.643599999999996,
+      "energy_after": 26.132399999999993,
+      "energy_max": 140.0,
+      "total_damage": 0.0,
+      "notes": [
+        "治疗 艾莲 与 艾莲，藿藿A6恢复2.49能量"
+      ]
+    },
+    {
+      "index": 169,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "ultra",
+      "skill_name": "欢迎来到冰河纪",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 6.572,
+      "energy_max": 240.0,
+      "total_damage": 1216830.5065174617,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+5(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "艾莲潜水状态(邦布帮帮)：咬合力溢出1点，触发拉条10%(1/2)但行动前AV为0无效"
+      ]
+    },
+    {
+      "index": 170,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "chain",
+      "skill_name": "冰海潜游式(零号连线·艾莲大)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 6.572,
+      "energy_after": 32.86,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 171,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量",
+        "艾莲潜水状态(鲨牙布·用餐礼仪)：咬合力溢出1点，触发拉条10%(2/2)但行动前AV为0无效"
+      ]
+    },
+    {
+      "index": 172,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "chain",
+      "skill_name": "共舞，跃动轻音(零号连线)",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 68.44200000000001,
+      "energy_after": 80.88600000000001,
+      "energy_max": 240.0,
+      "total_damage": 224980.92817313387,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)"
+      ]
+    },
+    {
+      "index": 173,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1514",
+      "actor_name": "艾莲",
+      "action_kind": "enhanced_basic",
+      "skill_name": "冰海潜游式",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 39.432,
+      "energy_after": 65.72,
+      "energy_max": 240.0,
+      "total_damage": 4028254.1809082543,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲E1：消耗6点咬合力，行动提前25%"
+      ]
+    },
+    {
+      "index": 174,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "__sharkboo__",
+      "actor_name": "鲨牙布",
+      "action_kind": "follow_up",
+      "skill_name": "邦布帮帮",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 0.0,
+      "energy_after": 0.0,
+      "energy_max": 0.0,
+      "total_damage": 906685.742193657,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "切分音(10层)",
+        "艾莲恢复6.57能量"
+      ]
+    },
+    {
+      "index": 175,
+      "av": 300.0,
+      "delta_av": 0.0,
+      "actor_id": "1515",
+      "actor_name": "耀嘉音",
+      "action_kind": "enhanced_basic",
+      "skill_name": "高歌，倾落华彩",
+      "sp_before": 5,
+      "sp_after": 5,
+      "energy_before": 80.88600000000001,
+      "energy_after": 143.106,
+      "energy_max": 240.0,
+      "total_damage": 202779.7237082237,
+      "notes": [
+        "偏离和弦(+3726攻)[气氛70]",
+        "晴歌气氛值+3(含E2+2) -> 70.0/70",
+        "切分音(10层)",
+        "鎏金乐章+24.89，技能+37.33能量"
+      ]
+    }
+  ],
+  "ops": [
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    {
+      "Ult": [
+        "1217",
+        null
+      ]
+    },
+    {
+      "Ult": [
+        "1515",
+        null
+      ]
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1514",
+        null
+      ]
+    },
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1512",
+        "1514"
+      ]
+    },
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    {
+      "Ult": [
+        "1515",
+        null
+      ]
+    },
+    {
+      "Ult": [
+        "1514",
+        null
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1512",
+        "1514"
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1217",
+        null
+      ]
+    },
+    {
+      "Act": "Basic"
+    },
+    {
+      "Ult": [
+        "1515",
+        null
+      ]
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Ult": [
+        "1514",
+        null
+      ]
+    },
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1512",
+        "1514"
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    {
+      "Ult": [
+        "1515",
+        null
+      ]
+    },
+    {
+      "Ult": [
+        "1514",
+        null
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    "StepEvent",
+    {
+      "Act": "Skill"
+    },
+    {
+      "Ult": [
+        "1217",
+        null
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1515",
+        null
+      ]
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1512",
+        "1514"
+      ]
+    },
+    "StepEvent",
+    {
+      "Ult": [
+        "1514",
+        null
+      ]
+    },
+    {
+      "Act": "Basic"
+    },
+    "StepEvent",
+    {
+      "Act": "Basic"
+    },
+    "StepEvent"
+  ]
+}

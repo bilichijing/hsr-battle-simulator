@@ -933,6 +933,7 @@ impl BattleSim {
         can_trigger_e2: bool,
     ) {
         self.robins_on_ally_attack(attacker_id, can_trigger_e2, log);
+        self.gear_on_attack_start(attacker_id, skill_type, log);
         if skill_type != SkillType::Technique {
             let stacks = self.astra_on_ally_attack(skill_type.is_basic_attack());
             log.notes.push(format!("切分音({}层)", stacks));

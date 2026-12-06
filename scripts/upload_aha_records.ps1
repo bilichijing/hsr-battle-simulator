@@ -1,5 +1,11 @@
 ﻿param(
     [string]$PayloadDir = ".\aha-upload",
+    [string[]]$Files = @(
+        'record-8-cost.json',
+        'record-12-cost.json',
+        'record-13-cost.json',
+        'record-14-cost.json'
+    ),
     [switch]$NonInteractive
 )
 
@@ -24,17 +30,10 @@ if ([string]::IsNullOrWhiteSpace($apiKey)) {
     throw 'AHA_UPLOAD_KEY 不能为空。'
 }
 
-$files = @(
-    'record-8-cost.json',
-    'record-12-cost.json',
-    'record-13-cost.json',
-    'record-14-cost.json'
-)
-
 $uri = 'https://aha-website.win/api/v1/records'
 $results = @()
 
-foreach ($fname in $files) {
+foreach ($fname in $Files) {
     $path = Join-Path $PayloadDir $fname
     if (-not (Test-Path $path)) {
         throw "找不到待上传文件: $path"

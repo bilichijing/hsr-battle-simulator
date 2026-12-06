@@ -9,6 +9,7 @@ pub mod gear;
 pub mod gold;
 pub mod gpu;
 pub mod optimizer;
+pub mod rotation;
 pub mod server;
 pub mod sim;
 pub mod stats;
@@ -1235,6 +1236,22 @@ mod tests {
         assert!(best_dmg >= auto_sim.total_damage - 1.0);
         assert!(ref_dmg >= best_dmg - 1e-3);
         assert!(stats.max_rel_parity_error < 1e-6);
+
+        // Regression guard: bare default SimConfig (no --policy-from-summary) on 14-cost No-QPQ
+        // must automatically discover the tuned conservative-Huohuo basin (>355M) via multi-policy seeding!
+        let fsr_14_noqpq = load_freesr(Path::new(
+            "freesr-data/14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json",
+        ))
+        .unwrap();
+        let (dmg_14, _ops_14, _sim_14, st_14) = engine
+            .beam_search_combat(&gd, &fsr_14_noqpq, &SimConfig::default(), 256)
+            .unwrap();
+        assert!(
+            dmg_14 >= 350_000_000.0,
+            "Bare GPU Beam on 14-cost No-QPQ should reach >= 350M via auto multi-policy seeding, got {:.1}",
+            dmg_14
+        );
+        assert!(st_14.max_rel_parity_error < 1e-6);
     }
 
     #[test]
@@ -1624,6 +1641,439 @@ mod tests {
                 base_sim.total_damage,
                 min_auto_dmg,
                 sim.total_damage
+            );
+        }
+    }
+
+    #[test]
+    fn test_astra_4755_e2_and_ult_field_order() {
+        use crate::av::UnitKind;
+        use crate::sim::{ID_ASTRA, ID_ELLEN};
+
+        // 1. Verify 4.7.55 game_data.json Astra E2 params = [0.12, 0.04, 0.4]
+        let mut cfg_e1 = SimConfig::default();
+        cfg_e1.rank_overrides.insert(ID_ASTRA.to_string(), 1);
+        let mut sim_e1 = load_default_sim(cfg_e1);
+        assert_eq!(
+            sim_e1.gd().characters[ID_ASTRA].rank_params(2),
+            &[0.12, 0.04, 0.4]
+        );
+
+        let mut cfg_e2 = SimConfig::default();
+        cfg_e2.rank_overrides.insert(ID_ASTRA.to_string(), 2);
+        let mut sim_e2 = load_default_sim(cfg_e2);
+
+        // Set identical 5 stacks of 【切分音】 on both E1 and E2 (with Servant summoned)
+        sim_e1.robins.servant_alive = true;
+        sim_e2.robins.servant_alive = true;
+        sim_e1.buffs.remove_all_by_key("astra_music_note_host");
+        sim_e2.buffs.remove_all_by_key("astra_music_note_host");
+        sim_e1.astra_add_music_notes(5);
+        sim_e2.astra_add_music_notes(5);
+        sim_e1.refresh_dynamic_buffs();
+        sim_e2.refresh_dynamic_buffs();
+
+        // Check Ellen stats at 5 stacks: +20% CDMG at E2, basic_dmg_bonus = +25%, dmg_bonus unchanged (A6 only)
+        let e1_ellen = sim_e1.final_stats(ID_ELLEN);
+        let e2_ellen = sim_e2.final_stats(ID_ELLEN);
+        assert!(
+            ((e2_ellen.crit_dmg - e1_ellen.crit_dmg) - 0.20).abs() < 1e-6,
+            "4.7.55 E2 should grant +20% CDMG at 5 切分音 stacks, got delta {}",
+            e2_ellen.crit_dmg - e1_ellen.crit_dmg
+        );
+        assert!(
+            (e2_ellen.basic_dmg_bonus - e1_ellen.basic_dmg_bonus).abs() < 1e-6,
+            "4.7.55 E2 should keep 切分音 on basic_dmg_bonus only (E1={}, E2={})",
+            e1_ellen.basic_dmg_bonus,
+            e2_ellen.basic_dmg_bonus
+        );
+        assert!(
+            (e2_ellen.dmg_bonus - e1_ellen.dmg_bonus).abs() < 1e-6,
+            "4.7.55 E2 must NOT move 切分音 to all-type dmg_bonus (E1={}, E2={})",
+            e1_ellen.dmg_bonus,
+            e2_ellen.dmg_bonus
+        );
+
+        // Check Skill02 +12% extra ATK transfer at E2
+        let astra_non_conv = sim_e2.final_stats(ID_ASTRA).atk_non_convert;
+        assert!(
+            ((e2_ellen.atk - e1_ellen.atk) - astra_non_conv * 0.12).abs() < 1e-4,
+            "4.7.55 E2 should still add +12% Astra non-convert ATK transfer"
+        );
+
+        // Check RobinS Servant (晴空乐手) also receives +20% CDMG at 5 stacks
+        let e1_serv = sim_e1.servant_stats();
+        let e2_serv = sim_e2.servant_stats();
+        assert!(
+            ((e2_serv.crit_dmg - e1_serv.crit_dmg) - 0.20).abs() < 1e-6,
+            "4.7.55 E2 should grant +20% CDMG to memosprite 晴空乐手, got delta {}",
+            e2_serv.crit_dmg - e1_serv.crit_dmg
+        );
+
+        // Push to 10 stacks -> verify +40% CDMG cap
+        sim_e1.astra_add_music_notes(10);
+        sim_e2.astra_add_music_notes(10);
+        sim_e1.refresh_dynamic_buffs();
+        sim_e2.refresh_dynamic_buffs();
+        let e1_ellen10 = sim_e1.final_stats(ID_ELLEN);
+        let e2_ellen10 = sim_e2.final_stats(ID_ELLEN);
+        assert!(
+            ((e2_ellen10.crit_dmg - e1_ellen10.crit_dmg) - 0.40).abs() < 1e-6,
+            "4.7.55 E2 should cap at +40% CDMG at 10 切分音 stacks, got delta {}",
+            e2_ellen10.crit_dmg - e1_ellen10.crit_dmg
+        );
+
+        // 2. Verify 4.7.55 Astra Ult deploys Field BEFORE Ult AoE damage (vuln +32% and E6 +20% RES PEN)
+        let mut cfg_e6 = SimConfig::default();
+        cfg_e6.rank_overrides.insert(ID_ASTRA.to_string(), 6);
+        let mut sim_ult = load_default_sim(cfg_e6);
+        assert!(!sim_ult.buffs.has_key("astra_ult_field", ID_ASTRA));
+        sim_ult.energies.insert(ID_ASTRA.to_string(), 240.0);
+        sim_ult.astra_cast_ult();
+        let ult_log = sim_ult
+            .logs
+            .iter()
+            .find(|l| l.actor_id == ID_ASTRA && l.skill_name == "星夜的安可曲")
+            .expect("Astra ult log");
+        let ult_hit = ult_log.hits.first().expect("Astra ult hit");
+        // Ult Lv12 (E5+2) grants +35.2% vuln; enemy starts with 0 vuln before Ult
+        let expected_vuln = sim_ult.gd().characters[ID_ASTRA]
+            .skill_params("151503", sim_ult.build(ID_ASTRA).skill_levels.ultra)
+            .get(2)
+            .copied()
+            .unwrap_or(0.32);
+        assert!(
+            ult_hit.breakdown.vuln_zone >= 1.0 + expected_vuln - 1e-6,
+            "4.7.55 Astra Ult must deploy Field BEFORE damage (expected vuln_zone >= {:.4}, got {:.4})",
+            1.0 + expected_vuln,
+            ult_hit.breakdown.vuln_zone
+        );
+        // E6 +20% RES PEN + RobinS E2 +18% RES PEN = 38% -> res_zone = 1.38
+        assert!(
+            (ult_hit.breakdown.res_zone - 1.38).abs() < 1e-6,
+            "4.7.55 Astra E6 Ult must benefit from its own Field +20% RES PEN (expected 1.38, got {})",
+            ult_hit.breakdown.res_zone
+        );
+
+        // 3. Verify CPU-GPU OpenCL parity specifically with Astra E2 enabled!
+        if let Ok(engine) = crate::gpu::GpuEngine::init() {
+            let mut cfg_gpu = SimConfig::default();
+            cfg_gpu.rank_overrides.insert(ID_ASTRA.to_string(), 2);
+            let init_sim = load_default_sim(cfg_gpu);
+            let mut cpu_sim = init_sim.clone();
+            let mut ops: Vec<crate::optimizer::CombatOp> = Vec::new();
+            let mut guard = 0usize;
+            while !cpu_sim.finished && guard < 1500 {
+                guard += 1;
+                for _ in 0..16 {
+                    if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                        if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                            ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                        } else {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                match cpu_sim.step_to_next_event() {
+                    Some((actor, kind)) => {
+                        ops.push(crate::optimizer::CombatOp::StepEvent);
+                        if kind == UnitKind::Avatar {
+                            for _ in 0..16 {
+                                if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                                    if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                                        ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                                    } else {
+                                        break;
+                                    }
+                                } else {
+                                    break;
+                                }
+                            }
+                            let choice = cpu_sim.ai_pick_action(&actor);
+                            if cpu_sim.execute_player_action(choice).is_ok() {
+                                ops.push(crate::optimizer::CombatOp::Act(choice));
+                            }
+                        }
+                    }
+                    None => {
+                        ops.push(crate::optimizer::CombatOp::StepEvent);
+                        break;
+                    }
+                }
+            }
+            let gpu_ops: Vec<u8> = ops.iter().map(crate::gpu::combat_op_to_gpu_op).collect();
+            let params = crate::gpu::pack_team_params(&init_sim);
+            let init_state = crate::gpu::pack_sim_state(&init_sim);
+            let gs = &engine.replay_batch(&params, &init_state, &[gpu_ops]).unwrap()[0];
+            let rel_err = (gs.total_damage - cpu_sim.total_damage).abs() / cpu_sim.total_damage.max(1.0);
+            assert!(
+                rel_err < 1e-6,
+                "4.7.55 Astra E2 CPU ({:.2}) vs GPU ({:.2}) parity diverged: rel_err={:.3e}",
+                cpu_sim.total_damage,
+                gs.total_damage,
+                rel_err
+            );
+        }
+    }
+
+    #[test]
+    fn test_saved_rotation_build_overwrite_policies_and_replay_parity() {
+        use crate::optimizer::{beam_search_combat, replay_ops};
+        use crate::rotation::{
+            build_saved_rotation, freesr_path_for_rotation, load_saved_rotation,
+            rotation_path_for_freesr, save_rotation_to_path, RotationSearchMeta, SaveOutcome,
+            SavePolicy,
+        };
+        use crate::types::QpqMode;
+        use std::sync::Arc;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = Arc::new(load_game_data(&root.join("data").join("game_data.json")).unwrap());
+        let fsr_path = root.join("freesr-data").join("8-cost-freesr-data.json");
+        let fsr = load_freesr(&fsr_path).unwrap();
+        let cfg = SimConfig::default();
+
+        // Path pairing preserves exact filename
+        let rot_dir = std::env::temp_dir().join("hsr_sim_rot_policy_test");
+        let _ = std::fs::remove_dir_all(&rot_dir);
+        let rot_path = rotation_path_for_freesr(&rot_dir, &fsr_path);
+        assert_eq!(
+            rot_path.file_name().unwrap(),
+            fsr_path.file_name().unwrap(),
+            "Rotation filename must exactly match freesr-data filename"
+        );
+        assert_eq!(
+            freesr_path_for_rotation(&root.join("freesr-data"), &rot_path),
+            fsr_path
+        );
+
+        let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd), &fsr, cfg.clone()).unwrap();
+        auto_sim.run_auto();
+        let (dmg, ops, best_sim) = beam_search_combat(&gd, &fsr, &cfg, 8);
+        let rep = best_sim.build_report();
+        let saved = build_saved_rotation(
+            "8-cost-freesr-data.json",
+            "gpu-beam",
+            auto_sim.total_damage,
+            RotationSearchMeta {
+                backend: "cpu".to_string(),
+                beam_width: 8,
+                rollouts: 0,
+                op_count: ops.len(),
+            },
+            &rep,
+            ops,
+        );
+
+        // Verify techniques & distilled player actions
+        assert_eq!(saved.pre_battle_techniques.len(), 4);
+        assert!(saved.pre_battle_techniques[0].contains("知更鸟•晴歌"));
+        assert!(saved.pre_battle_techniques[1].contains("藿藿"));
+        assert!(saved.pre_battle_techniques[2].contains("艾莲"));
+        assert!(saved.pre_battle_techniques[3].contains("耀嘉音"));
+        assert!(!saved.player_actions.is_empty());
+        for act in &saved.player_actions {
+            assert!(
+                matches!(
+                    act.action_kind.as_str(),
+                    "basic" | "enhanced_basic" | "skill" | "ultra"
+                ),
+                "Unexpected non-player action_kind in player_actions: {}",
+                act.action_kind
+            );
+            assert!(!act.skill_name.contains("(秘技)"));
+            assert!(!act.skill_name.contains("(自动战技)"));
+            assert!(!act.skill_name.contains("(零号连线"));
+        }
+
+        // First write succeeds
+        let out1 =
+            save_rotation_to_path(&rot_path, &saved, SavePolicy::KeepBestForSameConditions).unwrap();
+        assert!(matches!(out1, SaveOutcome::Written { previous_damage: None, .. }));
+
+        // Round-trip load & exact CPU replay parity
+        let loaded = load_saved_rotation(&rot_path).unwrap();
+        let replayed = replay_ops(&gd, &fsr, &loaded.config, &loaded.ops).unwrap();
+        assert!(
+            (replayed.total_damage - dmg).abs() < 1e-4,
+            "Saved rotation replay mismatch: {} vs {}",
+            replayed.total_damage,
+            dmg
+        );
+
+        // Lower score under same battle conditions (even with different QPQ mode) must be kept!
+        let mut lower = loaded.clone();
+        lower.total_damage -= 1000.0;
+        lower.config.qpq_mode = QpqMode::LowestEnergyRatio;
+        let out2 =
+            save_rotation_to_path(&rot_path, &lower, SavePolicy::KeepBestForSameConditions).unwrap();
+        assert!(matches!(out2, SaveOutcome::KeptExisting { .. }));
+
+        // Higher score under same battle conditions overwrites
+        let mut higher = loaded.clone();
+        higher.total_damage += 5000.0;
+        let out3 =
+            save_rotation_to_path(&rot_path, &higher, SavePolicy::KeepBestForSameConditions).unwrap();
+        assert!(matches!(out3, SaveOutcome::Written { previous_damage: Some(_), .. }));
+
+        // Different battle conditions (3 enemies) overwrites even if lower damage
+        let mut diff_cond = lower.clone();
+        diff_cond.config.enemy_count = 3;
+        let out4 =
+            save_rotation_to_path(&rot_path, &diff_cond, SavePolicy::KeepBestForSameConditions)
+                .unwrap();
+        assert!(matches!(out4, SaveOutcome::Written { previous_damage: Some(_), .. }));
+
+        // AlwaysOverwrite always writes regardless of damage (used by `optimize --out-freesr`)
+        let mut lower2 = diff_cond.clone();
+        lower2.total_damage -= 50000.0;
+        let out5 =
+            save_rotation_to_path(&rot_path, &lower2, SavePolicy::AlwaysOverwrite).unwrap();
+        assert!(matches!(out5, SaveOutcome::Written { previous_damage: Some(_), .. }));
+
+        let _ = std::fs::remove_dir_all(&rot_dir);
+    }
+
+    #[test]
+    fn test_all_saved_rotations_match_freesr_and_replay_exact() {
+        use crate::optimizer::replay_ops;
+        use crate::rotation::{freesr_path_for_rotation, load_saved_rotation};
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let rot_dir = root.join("rotations");
+        if !rot_dir.exists() {
+            return;
+        }
+        let gd = load_game_data(&root.join("data").join("game_data.json")).unwrap();
+        let fsr_dir = root.join("freesr-data");
+
+        for entry in std::fs::read_dir(&rot_dir).expect("read rotations dir") {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                continue;
+            }
+            let fname = path.file_name().unwrap().to_str().unwrap();
+            let paired_freesr = freesr_path_for_rotation(&fsr_dir, &path);
+            assert!(
+                paired_freesr.exists(),
+                "Saved rotation `{}` must match an existing file in freesr-data/ (`{}`)",
+                fname,
+                paired_freesr.display()
+            );
+
+            let rot = load_saved_rotation(&path).unwrap();
+            assert_eq!(
+                rot.freesr_file, fname,
+                "Rotation `{}` internal freesr_file field `{}` must match filename",
+                fname, rot.freesr_file
+            );
+            assert!(
+                !rot.player_actions.is_empty() && !rot.ops.is_empty(),
+                "Rotation `{}` must have non-empty player_actions and ops",
+                fname
+            );
+
+            let fsr = load_freesr(&paired_freesr).unwrap();
+            let replayed = replay_ops(&gd, &fsr, &rot.config, &rot.ops).unwrap_or_else(|e| {
+                panic!("Rotation `{}` failed to replay cleanly: {}", fname, e)
+            });
+            let diff = (replayed.total_damage - rot.total_damage).abs();
+            assert!(
+                diff < 1e-2,
+                "Rotation `{}` replay damage ({:.2}) diverged from recorded ({:.2}), diff={:.4}",
+                fname,
+                replayed.total_damage,
+                rot.total_damage,
+                diff
+            );
+        }
+    }
+
+    #[test]
+    fn test_lc_24000_fall_of_an_aeon_cpu_and_gpu_parity() {
+        use crate::av::UnitKind;
+        use std::sync::Arc;
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = Arc::new(load_game_data(&root.join("data").join("game_data.json")).unwrap());
+        let mut fsr = load_freesr(&root.join("freesr-data").join("8-cost-freesr-data.json")).unwrap();
+        for lc in &mut fsr.lightcones {
+            if lc.equip_avatar == Some(1514) {
+                lc.item_id = 24000;
+                lc.rank = Some(5);
+            }
+        }
+
+        let init_sim = BattleSim::new_shared(Arc::clone(&gd), &fsr, SimConfig::default()).unwrap();
+        assert_eq!(init_sim.build(ID_ELLEN).lightcone_id, "24000");
+        assert_eq!(init_sim.build(ID_ELLEN).lightcone_rank, 5);
+        assert_eq!(init_sim.build_report().gold.hidden_gold, 7);
+        // Permanent full-uptime +24% DMG buff active at battle start, plus 1/4 ATK stack from Ellen Technique
+        assert!(init_sim.buffs.has_key("lc_24000_break_dmg", ID_ELLEN));
+        assert_eq!(init_sim.buffs.stacks_of("lc_24000_atk", ID_ELLEN), 1);
+
+        let mut cpu_sim = init_sim.clone();
+        let mut ops: Vec<crate::optimizer::CombatOp> = Vec::new();
+        let mut guard = 0usize;
+        while !cpu_sim.finished && guard < 1500 {
+            guard += 1;
+            for _ in 0..16 {
+                if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                    if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                        ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            match cpu_sim.step_to_next_event() {
+                Some((actor, kind)) => {
+                    ops.push(crate::optimizer::CombatOp::StepEvent);
+                    if kind == UnitKind::Avatar {
+                        for _ in 0..16 {
+                            if let Some((cid, target)) = cpu_sim.ai_pick_ult() {
+                                if cpu_sim.execute_ultimate(&cid, target.as_deref()).is_ok() {
+                                    ops.push(crate::optimizer::CombatOp::Ult(cid, target));
+                                } else {
+                                    break;
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                        let choice = cpu_sim.ai_pick_action(&actor);
+                        if cpu_sim.execute_player_action(choice).is_ok() {
+                            ops.push(crate::optimizer::CombatOp::Act(choice));
+                        }
+                    }
+                }
+                None => {
+                    ops.push(crate::optimizer::CombatOp::StepEvent);
+                    break;
+                }
+            }
+        }
+        cpu_sim.finish_pending_turn_end();
+        assert_eq!(cpu_sim.buffs.stacks_of("lc_24000_atk", ID_ELLEN), 4);
+
+        // Verify exact CPU-GPU OpenCL parity on LC 24000 S5!
+        if let Ok(engine) = crate::gpu::GpuEngine::init() {
+            let gpu_ops: Vec<u8> = ops.iter().map(crate::gpu::combat_op_to_gpu_op).collect();
+            let params = crate::gpu::pack_team_params(&init_sim);
+            let init_state = crate::gpu::pack_sim_state(&init_sim);
+            let gs = &engine.replay_batch(&params, &init_state, &[gpu_ops]).unwrap()[0];
+            let rel_err = (gs.total_damage - cpu_sim.total_damage).abs() / cpu_sim.total_damage.max(1.0);
+            assert!(
+                rel_err < 1e-6,
+                "LC 24000 S5 CPU ({:.2}) vs GPU ({:.2}) parity diverged: rel_err={:.3e}",
+                cpu_sim.total_damage,
+                gs.total_damage,
+                rel_err
             );
         }
     }

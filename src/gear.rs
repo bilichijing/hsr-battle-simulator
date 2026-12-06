@@ -40,6 +40,27 @@ impl BattleSim {
                 });
             }
 
+            // LC 24000 (记一位星神的陨落): per user specification, treat the post-weakness-break
+            // +12%..24% DMG buff as permanent 100% uptime from battle start.
+            if b.lightcone_id == "24000" {
+                let dmg_up = b.lightcone_params.get(2).copied().unwrap_or(0.24);
+                let mut sb = StatBonus::default();
+                sb.dmg_bonus = dmg_up;
+                self.buffs.upsert(Buff {
+                    key: "lc_24000_break_dmg".to_string(),
+                    name: "扑火·增伤(24000)".to_string(),
+                    source_id: cid.clone(),
+                    target_id: cid.clone(),
+                    tick_kind: BuffTickKind::Permanent,
+                    remaining_turns: 99,
+                    stacks: 1,
+                    max_stacks: 1,
+                    bonus_per_stack: sb,
+                    is_positive: true,
+                    skip_next_end_tick: false,
+                });
+            }
+
             // LC 23063 (你将起身歌唱): Battle start grants 【新声】 (2 turns on wearer turn start -> All allies +20%..40% SPD)
             if b.lightcone_id == "23063" {
                 let dur = b.lightcone_params.get(3).copied().unwrap_or(2.0) as u32;
@@ -862,6 +883,52 @@ impl BattleSim {
                 }
             } else {
                 self.buffs.remove_all_by_key(&key);
+            }
+        }
+    }
+
+    /// Pre-attack gear trigger (`OnAttack`, fires BEFORE hit damage lands).
+    pub fn gear_on_attack_start(
+        &mut self,
+        attacker_id: &str,
+        skill_type: SkillType,
+        log: &mut ActionLog,
+    ) {
+        if skill_type == SkillType::FollowUp {
+            // Sharkboo is a Summon; Ellen's own LC OnAttack does not trigger on summon attacks
+            return;
+        }
+        let Some(b) = self.build_opt(attacker_id).cloned() else {
+            return;
+        };
+        // LC 24000 (记一位星神的陨落): OnAttack -> +8%..16% ATK, up to 4 stacks, permanent for battle
+        if b.lightcone_id == "24000" {
+            let atk_per = b.lightcone_params.first().copied().unwrap_or(0.16);
+            let max_st = b.lightcone_params.get(1).copied().unwrap_or(4.0).round() as u32;
+            let prev = self.buffs.stacks_of("lc_24000_atk", attacker_id);
+            if prev < max_st {
+                let next = prev + 1;
+                let mut sb = StatBonus::default();
+                sb.atk_pct = atk_per;
+                self.buffs.upsert(Buff {
+                    key: "lc_24000_atk".to_string(),
+                    name: "扑火·加攻(24000)".to_string(),
+                    source_id: attacker_id.to_string(),
+                    target_id: attacker_id.to_string(),
+                    tick_kind: BuffTickKind::Permanent,
+                    remaining_turns: 99,
+                    stacks: next,
+                    max_stacks: max_st,
+                    bonus_per_stack: sb,
+                    is_positive: true,
+                    skip_next_end_tick: false,
+                });
+                log.notes.push(format!(
+                    "记一位星神的陨落：攻击+{:.0}%({}/{}层)",
+                    atk_per * next as f64 * 100.0,
+                    next,
+                    max_st
+                ));
             }
         }
     }

@@ -22,18 +22,23 @@ cargo build --release --manifest-path D:\CODE\hsr-battle-simulator\Cargo.toml
 Set-Location D:\CODE\hsr-battle-simulator
 
 # Full loadout + rotation optimization (recommended: --gpu on local RTX 4060 via OpenCL 3.0)
-# Note: `--out-freesr` automatically prepends/normalizes the `{hidden_gold}-cost-` prefix!
+# Note: `--out-freesr` automatically prepends/normalizes the `{hidden_gold}-cost-` prefix
+#       AND auto-saves the exact same-name optimal rotation JSON under `rotations/{hidden_gold}-cost-*.json`!
 .\target\release\hsr-battle-simulator.exe optimize --gpu --beam 512 --rollouts 16384 `
   --out-freesr D:\CODE\hsr-battle-simulator\freesr-data\optimized-freesr-data.json `
   --out-summary <scratch_dir>\opt_summary.json
 
 # Ultra-wide GPU rotation-only search on an existing freesr-data JSON (4096 beam + 32768 LNS rollouts)
-# IMPORTANT: Always pass `--policy-from-summary` when a tuned summary exists (Default Auto AI can lose 30M+!),
-# and compare against `replay --summary <opt_summary.json>`, keeping whichever verified op sequence scores higher.
+# Pass `--save-rotation` to save/update `rotations/<same-freesr-filename>.json` (keeps existing record if higher under same battle conditions).
+# Pass `--policy-from-summary` or `--policy-from-rotation` when a tuned AI policy exists!
 .\target\release\hsr-battle-simulator.exe gpu-beam `
   --freesr D:\CODE\hsr-battle-simulator\freesr-data\14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json `
   --policy-from-summary <scratch_dir>\opt_summary.json `
-  --beam 4096 --rollouts 32768
+  --beam 4096 --rollouts 32768 --save-rotation
+
+# Verify exact 100% replay parity of any saved rotation (auto-pairs with freesr-data/<same-filename>)
+.\target\release\hsr-battle-simulator.exe replay `
+  --rotation D:\CODE\hsr-battle-simulator\rotations\14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json
 ```
 - Omit `--gpu` (and use `--beam 64`) if running in a CPU-only environment; add `--no-qpq` for 100% deterministic non-QPQ searches, `--rank 1514:6` for Ellen E6, and `--astra-lc 23067:1` / `--robins-lc 23063:1` / `--huohuo-lc 21021:5` to lock specific lightcones.
 - **Locked QPQ Search Requirement**: When comparing QPQ vs No-QPQ, ALWAYS run QPQ as a separate run with **`--huohuo-lc 21021:5`**. Open-pool Stage 1 Auto AI strongly favors `21055` and prematurely drops `21021`, whereas Beam-4096 on a QPQ-locked shell can beat No-QPQ.

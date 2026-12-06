@@ -129,6 +129,9 @@ impl BattleSim {
         }
 
         // 2. MusicNote 【切分音】 aura + A6 【不夜巡演】 (+40% All DMG while >= 1 切分音)
+        //    4.7.55 binary (`G_MAstra_00_MusicNote_NormalAttack_DamageUp` + `G_MAstra_00_MusicNote_Rank02_CriticalDamage`):
+        //    - 【切分音】 DMG bonus ALWAYS applies to Basic Attack only (`basic_dmg_bonus`), even at E2+!
+        //    - E2 adds +4% CRIT DMG per 【切分音】 stack (capped at +40%) to all allies & memosprites!
         let stacks = self.buffs.stacks_of("astra_music_note_host", ID_ASTRA);
         if stacks > 0 {
             let per_stack = ch
@@ -141,18 +144,30 @@ impl BattleSim {
                 .first()
                 .copied()
                 .unwrap_or(0.40);
+            let e2_cd_bonus = if rank >= 2 {
+                let r2 = ch.rank_params(2);
+                let cd_per = r2.get(1).copied().unwrap_or(0.04);
+                let cd_max = r2.get(2).copied().unwrap_or(0.40);
+                (cd_per * (stacks as f64)).min(cd_max)
+            } else {
+                0.0
+            };
             for tid in all_ally_targets {
                 let mut sb = StatBonus::default();
-                if rank >= 2 {
-                    // E2: 切分音 applies to ALL attack types!
-                    sb.dmg_bonus = per_stack * (stacks as f64) + a6_dmg;
-                } else {
-                    sb.basic_dmg_bonus = per_stack * (stacks as f64);
-                    sb.dmg_bonus = a6_dmg;
-                }
+                sb.basic_dmg_bonus = per_stack * (stacks as f64);
+                sb.dmg_bonus = a6_dmg;
+                sb.crit_dmg = e2_cd_bonus;
                 self.buffs.upsert(Buff {
                     key: "astra_music_note_aura".to_string(),
-                    name: format!("切分音({}层)+不夜巡演", stacks),
+                    name: if e2_cd_bonus > 0.0 {
+                        format!(
+                            "切分音({}层)+不夜巡演+E2({:.0}%暴伤)",
+                            stacks,
+                            e2_cd_bonus * 100.0
+                        )
+                    } else {
+                        format!("切分音({}层)+不夜巡演", stacks)
+                    },
                     source_id: ID_ASTRA.to_string(),
                     target_id: tid.clone(),
                     tick_kind: BuffTickKind::Permanent,
@@ -474,7 +489,24 @@ impl BattleSim {
         }
 
         // Deploy Ult Field (4 turns on Astra's turn start)
-        // Note: in binary Skill03_Phase02, damage lands FIRST, then Field buff is added!
+        // Verified from 4.7.55 binary `Avatar_Astra_00_Skill03_Phase02`:
+        // Field (`G_MAstra_00_Skill03_SelfBuff`) is added FIRST, THEN Ult AoE damage lands
+        // (so Astra's Ult itself benefits from +32% Vulnerability and E6 +20% RES PEN!).
+        self.buffs.upsert(Buff {
+            key: "astra_ult_field".to_string(),
+            name: "星夜的安可曲(结界)".to_string(),
+            source_id: ID_ASTRA.to_string(),
+            target_id: ID_ASTRA.to_string(),
+            tick_kind: BuffTickKind::SourceTurnStart,
+            remaining_turns: dur,
+            stacks: 1,
+            max_stacks: 1,
+            bonus_per_stack: StatBonus::default(),
+            is_positive: true,
+            skip_next_end_tick: false,
+        });
+        self.refresh_dynamic_buffs();
+
         let st = self.final_stats(ID_ASTRA);
         for tidx in 0..self.enemies.len() {
             self.apply_hit(
@@ -502,20 +534,6 @@ impl BattleSim {
                 "终结技全体量子伤".to_string(),
             );
         }
-
-        self.buffs.upsert(Buff {
-            key: "astra_ult_field".to_string(),
-            name: "星夜的安可曲(结界)".to_string(),
-            source_id: ID_ASTRA.to_string(),
-            target_id: ID_ASTRA.to_string(),
-            tick_kind: BuffTickKind::SourceTurnStart,
-            remaining_turns: dur,
-            stacks: 1,
-            max_stacks: 1,
-            bonus_per_stack: StatBonus::default(),
-            is_positive: true,
-            skip_next_end_tick: false,
-        });
 
         self.add_energy(ID_ASTRA, 5.0, false);
 

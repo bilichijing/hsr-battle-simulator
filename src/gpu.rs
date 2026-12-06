@@ -326,6 +326,8 @@ pub struct GpuTeamParams {
     pub astra_a2_cd_max: f64,
     pub astra_a4_energy: f64,
     pub astra_e1_true_ratio: f64,
+    pub astra_e2_cd_per: f64,
+    pub astra_e2_cd_max: f64,
     pub astra_e6_res_pen: f64,
 
     // ── RobinS exact params ──
@@ -529,6 +531,7 @@ pub struct GpuSimState {
     pub r121_cd_stacks: [u32; 4],
     pub r121_cd_skip: [u32; 4],
     pub lc23063_new_voice_turns: u32,
+    pub lc24000_stacks: u32,
 }
 
 /// Compact 32-byte metadata written per candidate child by GPU beam expansion kernel.
@@ -1086,25 +1089,36 @@ impl GpuEngine {
         let mut op_arena: Vec<(u32, u8)> = Vec::with_capacity(bw * 120);
         op_arena.push((u32::MAX, 0));
 
-        // Seed exact Auto AI trajectory into buckets so GPU Beam >= Auto AI!
-        let (auto_states, auto_ops_list, auto_dmg) =
-            seed_auto_gpu_states(&init_cpu, bucket_size, num_buckets, &mut op_arena);
+        // Seed diverse fast Auto AI trajectories into all buckets so GPU Beam never gets trapped by
+        // short-horizon heuristic pruning (e.g. conservative Huohuo Basic `sp_min=99` vs aggressive Skill).
+        let seed_policies = crate::optimizer::collect_fast_seed_policies(gd, fsr, cfg);
 
         // Per-bucket stored states (host staging between buckets: small, only `bw` states × 30 buckets)
         // Inside each bucket, ALL frontier states stay resident in GPU VRAM!
         let mut bucket_states: Vec<Vec<(GpuSimState, u32, f64, f64, u64)>> =
             vec![Vec::new(); num_buckets];
-        for (b_idx, st, node_id, sc, dmg, h) in auto_states {
-            if b_idx < num_buckets {
-                bucket_states[b_idx].push((st, node_id, sc, dmg, h));
+        let mut best_auto_ops: Vec<CombatOp> = Vec::new();
+        let mut best_auto_dmg: f64 = -1.0;
+
+        for (_, pol) in &seed_policies {
+            let mut seeded_cpu = init_cpu.clone();
+            seeded_cpu.config.ai_policy = pol.clone();
+            let (auto_states, auto_ops_list, auto_dmg) =
+                seed_auto_gpu_states(&seeded_cpu, bucket_size, num_buckets, &mut op_arena);
+            for (b_idx, st, node_id, sc, dmg, h) in auto_states {
+                if b_idx < num_buckets {
+                    bucket_states[b_idx].push((st, node_id, sc, dmg, h));
+                }
+            }
+            if auto_dmg > best_auto_dmg {
+                best_auto_dmg = auto_dmg;
+                best_auto_ops = auto_ops_list;
             }
         }
         bucket_states[0].push((init_state, 0, 0.0, init_state.total_damage, 0));
 
         // Top finished candidates: (gpu_dmg, node_id)
         let mut finished_top: Vec<(f64, u32)> = Vec::new();
-        let best_auto_ops = auto_ops_list;
-        let best_auto_dmg = auto_dmg;
 
         // Pre-allocate GPU VRAM buffers (reused across all buckets!)
         let max_children = bw * GPU_NUM_OPS;
@@ -1802,6 +1816,8 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
         as_ch.trace_params("point07").first().copied().unwrap_or(10.0)
     };
     p.astra_e1_true_ratio = as_ch.rank_params(1).first().copied().unwrap_or(0.24);
+    p.astra_e2_cd_per = as_ch.rank_params(2).get(1).copied().unwrap_or(0.04);
+    p.astra_e2_cd_max = as_ch.rank_params(2).get(2).copied().unwrap_or(0.40);
     p.astra_e6_res_pen = as_ch.rank_params(6).first().copied().unwrap_or(0.20);
 
     // RobinS params
@@ -2074,6 +2090,7 @@ pub fn pack_sim_state(sim: &BattleSim) -> GpuSimState {
     s.lc23066_hunt_skip = sim.buffs.get("lc_23066_hunt", ID_ELLEN).map(|b| if b.skip_next_end_tick { 1 } else { 0 }).unwrap_or(0);
     s.lc23067_echo_turns = sim.buffs.get("lc_23067_echo", ID_ASTRA).map(|b| b.remaining_turns).unwrap_or(0);
     s.lc23063_new_voice_turns = sim.buffs.get("lc_23063_new_voice", ID_ROBINS).map(|b| b.remaining_turns).unwrap_or(0);
+    s.lc24000_stacks = sim.buffs.stacks_of("lc_24000_atk", ID_ELLEN);
     s.lc20021_used = if sim.lc_20021_used { 1 } else { 0 };
     s.lc20022_stacks = sim.lc_20022_stacks;
 

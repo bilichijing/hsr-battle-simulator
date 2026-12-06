@@ -126,6 +126,8 @@ typedef struct {
     double astra_a2_cd_max;
     double astra_a4_energy;
     double astra_e1_true_ratio;
+    double astra_e2_cd_per;
+    double astra_e2_cd_max;
     double astra_e6_res_pen;
 
     double rb_basic_mult;
@@ -310,6 +312,7 @@ typedef struct {
     uint r121_cd_stacks[4];
     uint r121_cd_skip[4];
     uint lc23063_new_voice_turns;
+    uint lc24000_stacks;
 } GpuSimState;
 
 typedef struct {
@@ -554,14 +557,15 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
         atk_conv += s->chord_atk[cid];
         cd += s->chord_cdmg[cid];
     }
-    // Astra MusicNote + A6
+    // Astra MusicNote + A6 + 4.7.55 E2 CRIT DMG
     if (s->astra_note_stacks > 0) {
         double n_dmg = p->astra_note_per * (double)s->astra_note_stacks;
+        basic_dmg += n_dmg;
+        dmg += p->astra_a6_dmg;
         if (p->rank[U_ASTRA] >= 2) {
-            dmg += n_dmg + p->astra_a6_dmg;
-        } else {
-            basic_dmg += n_dmg;
-            dmg += p->astra_a6_dmg;
+            double e2_cd = p->astra_e2_cd_per * (double)s->astra_note_stacks;
+            if (e2_cd > p->astra_e2_cd_max) e2_cd = p->astra_e2_cd_max;
+            cd += e2_cd;
         }
     }
     // Astra Ult E6 RES PEN
@@ -597,6 +601,13 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
             def_ig_basic += p->lc_p[3];
             def_ig_ultra += p->lc_p[3];
         }
+    }
+    // LC 24000 (记一位星神的陨落): +p0 ATK% per stack (max 4) + permanent full-uptime p2 DMG%
+    if (cid == U_ELLEN && p->lc_id[U_ELLEN] == 24000) {
+        if (s->lc24000_stacks > 0) {
+            atk_pct += p->lc_p[0] * (double)s->lc24000_stacks;
+        }
+        dmg += p->lc_p[2];
     }
     // LC 23067 (Astra Sig Echo +40% Team CDMG)
     if (s->lc23067_echo_turns > 0) {
@@ -707,8 +718,13 @@ static NOINLINE LiveStats compute_servant_stats(const __global GpuTeamParams* p,
     }
     if (s->astra_note_stacks > 0) {
         double n_dmg = p->astra_note_per * (double)s->astra_note_stacks;
-        if (p->rank[U_ASTRA] >= 2) dmg += n_dmg + p->astra_a6_dmg;
-        else { basic_dmg += n_dmg; dmg += p->astra_a6_dmg; }
+        basic_dmg += n_dmg;
+        dmg += p->astra_a6_dmg;
+        if (p->rank[U_ASTRA] >= 2) {
+            double e2_cd = p->astra_e2_cd_per * (double)s->astra_note_stacks;
+            if (e2_cd > p->astra_e2_cd_max) e2_cd = p->astra_e2_cd_max;
+            cd += e2_cd;
+        }
     }
     if (s->astra_ult_turns > 0 && p->rank[U_ASTRA] >= 6) res_pen += p->astra_e6_res_pen;
     if (s->astra_sk2_turns > 0) atk_conv += s->astra_sk2_atk_cached;
@@ -1148,6 +1164,11 @@ static void on_ally_attack_start(const __global GpuTeamParams* p, GpuSimState* s
         gain += p->rb_ult_guest_hyper;
     }
     robins_add_hyper(p, s, attacker, gain, can_e2);
+    if (attacker == U_ELLEN && sk_type != SK_FUA && p->lc_id[U_ELLEN] == 24000) {
+        uint max_st = (uint)(p->lc_p[1] + 0.5);
+        if (max_st == 0) max_st = 4;
+        if (s->lc24000_stacks < max_st) s->lc24000_stacks += 1;
+    }
     uint add_notes = (sk_type == SK_NORMAL || sk_type == SK_ENH_NORMAL) ? 2 : 1;
     uint ns = s->astra_note_stacks + add_notes;
     s->astra_note_stacks = (ns > p->astra_note_max) ? p->astra_note_max : ns;
@@ -1372,11 +1393,12 @@ static NOINLINE void astra_cast_ult(const __global GpuTeamParams* p, GpuSimState
     gear_on_before_skill(p, s, U_ASTRA, SK_ULTRA);
     begin_attack_tracking(s);
     on_ally_attack_start(p, s, U_ASTRA, SK_ULTRA, 1);
+    // 4.7.55 binary (`Avatar_Astra_00_Skill03_Phase02`): deploy Ult Field BEFORE Ult AoE damage
+    s->astra_ult_turns = p->astra_ult_dur;
     LiveStats st = compute_char_stats(p, s, U_ASTRA, 1);
     for (uint t = 0; t < p->enemy_count; t++) {
         apply_hit(p, s, U_ASTRA, (int)t, SK_ULTRA, 0, EL_QUANTUM, &st, st.atk, p->astra_ult_mult, 0.0, 0, 20.0, 0.0, 0.0, 0.0, 1);
     }
-    s->astra_ult_turns = p->astra_ult_dur;
     add_energy(p, s, U_ASTRA, 5.0, 0);
     if (p->rank[U_ASTRA] >= 6) {
         s->astra_ult_count += 1;
@@ -1931,6 +1953,7 @@ static ulong compute_dedup_hash(const GpuSimState* s) {
             | ((ulong)(uint)(s->hyper_value / 4.0) << 14)
             | ((ulong)s->lc23067_echo_turns << 24)
             | ((ulong)s->lc23063_new_voice_turns << 28)
+            | ((ulong)s->lc24000_stacks << 32)
     );
     h = mix64(h, (ulong)(uint)(s->e1_recorded_damage / 1500000.0));
     return h;

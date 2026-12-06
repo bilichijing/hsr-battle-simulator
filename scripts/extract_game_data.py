@@ -1,4 +1,4 @@
-"""Extract and normalize HSR 4.7.54 data for the Rust battle simulator.
+"""Extract and normalize HSR 4.7.55 data for the Rust battle simulator.
 
 Sources:
 1. Local nanoka cache (data/nanoka/*.json) - optionally refreshed via --fetch / --fetch-all-lc
@@ -465,7 +465,7 @@ def main() -> None:
     relic_sets = normalize_all_relic_sets()
 
     game_data = {
-        "version": "4.7.54",
+        "version": "4.7.55",
         "characters": {cid: normalize_character(cid, enh) for cid, enh in TARGET_CHARS},
         "lightcones": lightcones,
         "relic_sets": relic_sets,
