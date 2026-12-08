@@ -8,6 +8,7 @@ pub mod enemy;
 pub mod gear;
 pub mod gold;
 pub mod gpu;
+pub mod nn;
 pub mod optimizer;
 pub mod rotation;
 pub mod server;
@@ -2075,6 +2076,104 @@ mod tests {
                 gs.total_damage,
                 rel_err
             );
+        }
+    }
+
+    #[test]
+    fn test_nn_model_roundtrip_and_dataset_layout() {
+        assert_eq!(std::mem::size_of::<crate::nn::SampleRecord>(), 480);
+        let m = crate::nn::NnModel::new_random(424242);
+        let tmp = std::env::temp_dir().join("test_hsrnn_roundtrip.hsrnn");
+        m.save(&tmp).expect("save hsrnn");
+        let loaded = crate::nn::NnModel::load(&tmp).expect("load hsrnn");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(m.team_weights, loaded.team_weights);
+        assert_eq!(m.state_weights, loaded.state_weights);
+    }
+
+    #[test]
+    fn test_nn_cpu_opencl_forward_and_search_parity() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let gd = std::sync::Arc::new(load_game_data(&root.join("data").join("game_data.json")).unwrap());
+        let fsr = load_freesr(&root.join("freesr-data").join("8-cost-optimized-freesr-data.json")).unwrap();
+        let cfg = SimConfig::default();
+
+        let auto_scale = crate::gpu::canonical_auto_scale(&gd, &fsr, &cfg).unwrap();
+        let mut sim = BattleSim::new_shared(std::sync::Arc::clone(&gd), &fsr, cfg.clone()).unwrap();
+        let params = crate::gpu::pack_team_params(&sim);
+
+        // Collect 32 diverse real states across a 300 AV battle
+        let mut states = Vec::new();
+        let mut guard = 0usize;
+        while !sim.finished && states.len() < 32 && guard < 200 {
+            guard += 1;
+            states.push(crate::gpu::pack_sim_state(&sim));
+            if let Some((cid, tgt)) = sim.ai_pick_ult() {
+                let _ = sim.execute_ultimate(&cid, tgt.as_deref());
+            } else if let Some((cid, _)) = sim.pending_actor.clone() {
+                let c = sim.ai_pick_action(&cid);
+                let _ = sim.execute_player_action(c);
+            } else {
+                let _ = sim.step_to_next_event();
+            }
+        }
+        assert!(states.len() >= 16);
+
+        let model = crate::nn::NnModel::new_random(20261208);
+        let team_f = crate::nn::extract_team_features(&params, auto_scale);
+        let film = model.encode_team(&team_f);
+        let mut cpu_vals = Vec::with_capacity(states.len());
+        let mut cpu_probs = Vec::with_capacity(states.len());
+        for st in &states {
+            let (sf, mask) = crate::nn::extract_state_features(&params, st, auto_scale);
+            let (v, _, pr) = model.forward_state(&film, &sf, &mask);
+            assert!(v.is_finite());
+            cpu_vals.push(v);
+            cpu_probs.push(pr);
+        }
+
+        if let Ok(engine) = crate::gpu::global_gpu_engine() {
+            let gpu_w = engine.upload_nn_weights(model).expect("upload nn weights");
+            let (gpu_vals, gpu_probs) = engine
+                .nn_eval_states_batch(&gpu_w, &params, &states, auto_scale)
+                .expect("gpu nn eval");
+            let mut max_v_diff = 0.0f32;
+            let mut max_p_diff = 0.0f32;
+            for i in 0..states.len() {
+                max_v_diff = max_v_diff.max((cpu_vals[i] - gpu_vals[i]).abs());
+                for op in 0..8 {
+                    max_p_diff = max_p_diff.max((cpu_probs[i][op] - gpu_probs[i][op]).abs());
+                }
+            }
+            assert!(
+                max_v_diff < 1e-4 && max_p_diff < 1e-4,
+                "NN CPU vs OpenCL forward mismatch: max_v_diff={:.3e}, max_p_diff={:.3e}",
+                max_v_diff,
+                max_p_diff
+            );
+
+            // End-to-end smoke + parity test for NN-Beam and Lockstep NN-Policy Rollout
+            let (ndmg, nops, _, nst) = engine
+                .nn_beam_search_combat(
+                    &gd,
+                    &fsr,
+                    &cfg,
+                    &gpu_w,
+                    64,
+                    crate::gpu::NnSearchConfig::default(),
+                )
+                .expect("nn beam smoke");
+            assert!(ndmg > auto_scale * 0.9, "nn_beam dmg={}", ndmg);
+            assert!(
+                nst.max_rel_parity_error < 1e-6,
+                "nn_beam CPU-GPU parity err={:.3e}",
+                nst.max_rel_parity_error
+            );
+
+            let (rdmg, _, _, _) = engine
+                .nn_policy_rollout(&gd, &fsr, &cfg, &gpu_w, &nops, 256, 77)
+                .expect("nn rollout smoke");
+            assert!(rdmg >= ndmg - 1.0, "nn_policy_rollout should never underperform seed");
         }
     }
 }

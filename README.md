@@ -1,6 +1,6 @@
 # 崩坏：星穹铁道 战斗模拟器 (HSR 4.7.55)
 
-基于 **Rust 核心引擎 + 原生 OpenCL 3.0 GPU 排轴加速（双精度 `fp64`）+ 原生 JavaScript 交互前端 + Python 数据提取与验证工具** 的《崩坏：星穹铁道》战斗模拟器，面向 **4.7.55** 版本并完整实现以下 4 人队伍的 300 行动值（AV）无交互木桩模拟与配装/排轴优化：
+基于 **Rust 核心引擎 + 原生 OpenCL 3.0 GPU 排轴加速（双精度 `fp64`）+ 自研 FiLM-ResMLP 神经网络搜轴（PyTorch CUDA 训练 + OpenCL 融合推理）+ 原生 JavaScript 交互前端 + Python 数据提取与验证工具** 的《崩坏：星穹铁道》战斗模拟器，面向 **4.7.55** 版本并完整实现以下 4 人队伍的 300 行动值（AV）无交互木桩模拟与配装/排轴优化：
 
 - **艾莲 (`1514`)** — 毁灭 / 冰 · 支持专武《雨天请勿排班》S1 及黑塔商店《记一位星神的陨落 (`24000`)》S5（支持 E0~E6 完整星魂与零号连线）
 - **耀嘉音 (`1515`)** — 同谐 / 量子 · 支持《闪亮如她》《舞！舞！舞！》等全部同谐光锥与零号连线
@@ -34,12 +34,22 @@ hsr-battle-simulator/
 │   ├── 14-cost-optimized-e6-23067-23063-{,noqpq-}freesr-data.json # 14(16)金：6魂专武 + 闪亮如她 + 你将起身歌唱（等价交换 / 0 随机）
 │   └── 15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json # 15(17)金：6魂三专 + 耀嘉音 2 魂（0 随机）
 ├── rotations/                                                    # 与 freesr-data/ 严格同名的 18 组最优操作流程 JSON（手操步骤 + 时间轴 + CombatOp）
+├── models/
+│   └── base_film_resmlp.hsrnn            # 训练好的 FiLM-ResMLP 紧凑推理权重（626K 参数 / 2.39 MiB，OpenCL 原生直接加载）
+├── nn/                                   # PyTorch CUDA (RTX 4060) 神经网络定义、自举训练与微调管线
+│   ├── model.py                          # FiLM-ResMLP（64 维配装 FiLM 编码 + 112 维状态编码 + 3 残差块 + Value/Policy 双头）与 .hsrnn 导出
+│   ├── dataset.py                        # 零拷贝二进制轨迹分片（HSRDS001）加载与多轮回放池管理
+│   ├── train.py                          # RTX 4060 BF16 混合精度训练（Expectile Value + 优势加权/标签平滑 Policy）
+│   ├── self_play.py                      # 多轮 Expert Iteration 自举编排（nn-export -> train -> 导出权重循环）
+│   ├── finetune.py                       # 单配装测试时微调冲榜脚本（~35 秒/配置，微调后自动跑宽束 NN 搜索）
+│   └── check_parity.py                   # PyTorch <-> Rust CPU <-> OpenCL RTX 4060 三方前向数值一致性检验
 ├── data/
 │   ├── game_data.json                    # Python 从 4.7.55 nanoka/包体提取的标准化战斗数据
 │   └── nanoka/                           # 4.7.55 原始 JSON 缓存
-├── src/                                  # Rust 核心模拟引擎 + GPU 引擎 + 优化器 + HTTP 服务
-│   ├── main.rs                           # CLI 入口（sim / serve / optimize / gpu-beam / gpu-bench / replay）
-│   ├── lib.rs                            # 模块导出与 28 项实机/金数/配对回放/GPU 回归单元测试
+├── src/                                  # Rust 核心模拟引擎 + GPU 引擎 + NN 融合推理 + 优化器 + HTTP 服务
+│   ├── main.rs                           # CLI 入口（sim / serve / optimize / gpu-beam / gpu-bench / nn-export / nn-search / nn-bench / replay）
+│   ├── lib.rs                            # 模块导出与 30 项实机/金数/配对回放/GPU/NN 回归单元测试
+│   ├── nn.rs                             # 64+112 维特征编码、放宽合法掩码、CPU 参考 FiLM-ResMLP、.hsrnn 读写与 .bin 轨迹导出
 │   ├── gold.rs                           # 配队原金/隐金/常驻金计算器（兼容 aha-website 规则 + 耀嘉音同吉尔伽美什）
 │   ├── types.rs                          # 枚举、配置、AI 策略、伤害乘区明细、日志与确定性 PRNG
 │   ├── data.rs                           # game_data.json 与 freesr-data.json 解析及局外面板计算
@@ -51,10 +61,10 @@ hsr-battle-simulator/
 │   ├── sim.rs                            # 实机四阶段回合生命周期、忆灵白值继承、事件钩子与快照撤销
 │   ├── gear.rs                           # 全光锥与遗器触发时序（含 Fever InsertAbility 后置结算）
 │   ├── ai.rs                             # 自动排轴 AI（终结技插队优先级 + 战技/普攻决策）
-│   ├── optimizer.rs                      # 多阶段配装坐标下降 + 时间分桶 Beam Search 优化器（支持 CPU/GPU）
+│   ├── optimizer.rs                      # 多阶段配装坐标下降 + 时间分桶 Beam Search 优化器 + 合成配装池生成器（支持 CPU/GPU/NN）
 │   ├── rotation.rs                       # 最优完整操作流程 JSON 持久化、手操步骤提炼、择优覆盖与同名配对
-│   ├── gpu.rs                            # 零依赖 Windows OpenCL 3.0 运行时、PTX 缓存与显存常驻 Beam/Rollout 调度
-│   ├── gpu_kernel.cl                     # 全双精度 fp64 OpenCL C 战斗模拟、帕累托去重 Beam 与并行 LNS Rollout 内核
+│   ├── gpu.rs                            # 零依赖 Windows OpenCL 3.0 运行时、PTX 缓存、NN 显存推理与 Beam/Lockstep Rollout 调度
+│   ├── gpu_kernel.cl                     # 全双精度 fp64 战斗内核 + float4 向量化 FiLM-ResMLP 融合推理与零同步策略 Rollout 内核
 │   ├── server.rs                         # 零外部依赖轻量 HTTP 服务（REST API + 静态前端）
 │   └── characters/
 │       ├── ellen.rs                      # 艾莲 4.7.54：鲨牙布、咬合力/咬痕、冰海潜游式、零号连线、A2/A4/A6、E1~E6
@@ -121,7 +131,62 @@ cargo build --release
 > - `GPU Rollout-32768`（并行大邻域扰动微调）约 **0.8 ~ 1.5 秒** 跑完 32,768 场完整 300 AV 战斗（**2.1万 ~ 5.6万 局/秒**）。
 > - 在 100% 实机对齐（370 速晴空乐手 + `67.35 AV` Fever 后置结算 + `73.89 → 136.28 AV` 回合开始拉条规则）下，无 QPQ E6 配置的 GPU 搜索结果达到 **`265,403,471.2`**（`884,678 DPAV`，Top-24 CPU 复验相对误差 **`0.000e0`**）。
 
-### 3. 启动 Web 交互式排轴界面
+### 3. 神经网络排轴搜索与本地 RTX 4060 训练（FiLM-ResMLP）
+
+针对手工启发式估值在长视野（30~150 AV 延迟收益）下容易剪掉高潜拐点、以及随机扰动探索盲目两大瓶颈，本分支实现了 **Policy + Value 双头 FiLM-ResMLP 神经网络 + Expert Iteration 自举训练 + OpenCL 原生融合推理**：
+
+- **网络结构与尺度无关设计**：
+  - `TeamEncoder`（`64 → 128 → 64 → 7×256`）在开局前**仅运行一次**，将队伍面板、星魂、光锥、遗器与目标数编码为 **FiLM（特征级缩放与偏移）** 参数；单状态推理仅计算 112 维马尔可夫动态状态经 3 层 256 宽残差块的前向传播（权重 ~1.97 MB，完整驻留 RTX 4060 24 MB L2 缓存）。
+  - **Value 头**采用非对称 Expectile 回归（$\tau = 0.85$）预测归一化剩余最优总伤 $(D_{\text{final}} - D(s)) / D_{\text{auto}}$，跨 6~15 金与 1~5 目标完全尺度无关。
+  - **Policy 头**采用合法动作掩码 + 优势加权 + 标签平滑交叉熵训练，并在 NN 搜索中放宽非绝对劣势的手工硬剪枝（`is_op_legal_nn`），驱动 220 步零主机同步的 Lockstep 多温度策略 Rollout。
+  - 推理无需 Python 环境：Rust 二进制直接加载 `models/base_film_resmlp.hsrnn` 至 OpenCL 显存运行，且所有输出轴仍经权威 CPU `BattleSim::replay_ops` 位级校验（误差 `0.000e0 ~ 2.4e-16`）。
+
+#### 使用预训练通用权重搜轴与对比评测（零 Python 依赖）
+
+```powershell
+# 1. 使用仓库内置的通用 FiLM-ResMLP 权重进行 NN 引导搜轴（Beam + 种子/零种子双阶段策略 Rollout）
+.\target\release\hsr-battle-simulator.exe nn-search `
+  --freesr freesr-data/12-cost-optimized-e6-freesr-data.json `
+  --nn-model models/base_film_resmlp.hsrnn `
+  --beam 2048 --rollouts 16384 --save-rotation
+
+# 2. 手工启发式 GPU Beam vs 神经网络多束宽头对头对比（支持 --enemies 3 测试多目标泛化）
+.\target\release\hsr-battle-simulator.exe nn-bench `
+  --freesr freesr-data/15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json `
+  --nn-model models/base_film_resmlp.hsrnn `
+  --beams 256,512,1024,2048 --rollouts 16384
+
+# 3. 也支持通过可选 --nn-model 直接挂载到 gpu-beam 或 optimize（不传时完全保持原行为）
+.\target\release\hsr-battle-simulator.exe gpu-beam `
+  --freesr freesr-data/8-cost-optimized-freesr-data.json `
+  --nn-model models/base_film_resmlp.hsrnn --beam 2048 --rollouts 16384 --save-rotation
+```
+
+#### 本地 RTX 4060 从零训练与单配装微调（Python `.venv` + PyTorch CUDA）
+
+```powershell
+# 1. 创建隔离虚拟环境并安装支持 RTX 4060 的 PyTorch CUDA（内置 CUDA 运行时，免装 nvcc）
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install numpy torch --index-url https://download.pytorch.org/whl/cu126
+
+# 2. 校验 PyTorch <-> Rust CPU <-> OpenCL RTX 4060 三方数值一致性（误差 < 2e-7）
+.\.venv\Scripts\python.exe nn\check_parity.py
+
+# 3. 启动 4 轮 Expert Iteration 自举训练（18 预设 + 48 合成扰动配装/轮，约 20~25 分钟，支持 --start-round 续训）
+.\.venv\Scripts\python.exe -u nn\self_play.py --rounds 4 --synthetic 48 --beam 512 --synth-beam 256 --rollouts 2048 --epochs 32
+
+# 4. 针对指定配装做 ~35 秒单配装微调并运行 Beam-4096 + Rollout-32768 冲榜
+.\.venv\Scripts\python.exe -u nn\finetune.py `
+  --freesr freesr-data/8-cost-optimized-freesr-data.json `
+  --rounds 2 --export-beam 1024 --export-rollouts 4096 --final-beam 4096 --final-rollouts 32768 --save-rotation
+```
+
+> **RTX 4060 Laptop GPU（8 GiB VRAM）神经网络实测表现**：
+> - **训练与精度**：4 轮自举累计 **264 组配置 / 1,462,683 条样本** 直接驻留显存，BF16 混合精度单轮 24~32 epoch 仅需 **23 ~ 64 秒**；跨配装留出验证集达到 `v_loss = 0.0027`、`MAE = 0.1087`、精英决策 **Top-1 准确率 93.0%**；三方前向误差 `< 2e-7`。
+> - **推理吞吐**：8,192 局全 300 AV Lockstep NN 策略 Rollout（约 180 万次前向 + `fp64` 战斗推进）仅耗时 **1.0 ~ 1.4 秒**。
+> - **搜轴收益**：在 18 套预设中直接刷新 **11 套**原 `gpu-beam 4096` 历史纪录（如 `12-cost-e6` `259.96M → 282.54M` **+8.69%**、`15-cost` `405.56M → 424.59M` **+4.69%**、`14-cost-noqpq` `354.68M → 369.17M` **+4.09%**、`8-cost-optimized` `124.58M → 126.03M` **+1.17%**）；在训练预设未收录的 **3 目标泛化测试**（`8-cost-optimized --enemies 3`）中以 `158.96M` 领先手工启发式 `150.03M`（**+893 万 / +5.95%**）。
+
+### 4. 启动 Web 交互式排轴界面
 
 ```powershell
 .\target\release\hsr-battle-simulator.exe serve --port 8765
@@ -132,11 +197,14 @@ cargo build --release
 - **300 AV 自动模拟**：展示总伤、DPAV、4 人伤害占比、交互式 SVG AV 时间轴，点击任意行动行或时间轴节点可展开每段伤害完整乘区公式。
 - **交互式手动排轴**：支持逐回合选择普攻/战技（快捷键 `Q` / `E`）、随时插队施放 4 人终结技（快捷键 `1`~`4`）、单步撤销（`Ctrl+Z`）及“剩余 AV 自动跑完”。
 
-### 4. 运行单元测试与端到端验证
+### 5. 运行单元测试与端到端验证
 
 ```powershell
-# 运行全部 28 项 Rust 回归测试（含全组 GPU-CPU 位级对齐、星神 24000 对齐、18 组配对流程 100% 精确回放、实机 370 速、67.35 AV Fever 时序、73.89->136.28 AV 回合开始规则与金数/词条合法性校验）
+# 运行全部 30 项 Rust 回归测试（含全组 GPU-CPU 位级对齐、FiLM-ResMLP CPU/OpenCL 前向与搜轴对齐、星神 24000 对齐、18 组配对流程 100% 精确回放、实机 370 速、67.35 AV Fever 时序、73.89->136.28 AV 回合开始规则与金数/词条合法性校验）
 cargo test --release
+
+# PyTorch <-> Rust CPU <-> OpenCL 三方神经网络前向数值一致性校验
+.\.venv\Scripts\python.exe nn\check_parity.py
 
 # Python 基准守恒校验 + HTTP API 端到端探针
 python scripts/run_and_verify.py --probe-server
@@ -149,28 +217,28 @@ python scripts/extract_game_data.py
 
 ## 已收录配装与 300 AV 单体基准一览（6 ~ 15 金）
 
-以下 18 组配装均保存在 `freesr-data/`，并在 `rotations/` 中配对保存了 CPU 零误差复现的完整操作流程（均通过 `test_all_saved_rotations_match_freesr_and_replay_exact` 校验；凡艾莲佩戴《记一位星神的陨落》S5 的模拟值均按「破韧后 +24% 增伤全程吃满」计算）：
+以下 18 组配装均保存在 `freesr-data/`，并在 `rotations/` 中配对保存了 CPU 零误差复现的完整操作流程（均通过 `test_all_saved_rotations_match_freesr_and_replay_exact` 校验；标注 `NN` 的 11 组已由本分支 FiLM-ResMLP 神经网络刷新原 `gpu-beam 4096` 纪录；凡艾莲佩戴《记一位星神的陨落》S5 的模拟值均按「破韧后 +24% 增伤全程吃满」计算）：
 
-| 金数（隐/原） | 配装文件（`freesr-data/`） | 核心阵容与光锥 | 单体 300 AV 模拟 | 动数 | 实机核验（205速/30韧性/物冰量弱） |
-| :--- | :--- | :--- | ---: | :---: | :--- |
-| **6(8)金** | `6-cost-optimized-24000-e0astra-freesr-data.json` | 艾莲E2星神 / 耀E0舞 / 晴E2记忆 / 藿E1明天（0随机） | 95,511,120.3 | 46 | **9,551 万** |
-| **7(9)金** | `7-cost-optimized-e1robins-freesr-data.json` | 艾莲E2专武 / 耀E1舞 / 晴E1下一页 / 藿E1明天（0随机） | 93,519,304.9 | 48 | — |
-| **7(9)金** | `7-cost-optimized-e0astra-freesr-data.json` | 艾莲E2专武 / 耀E0舞 / 晴E2记忆 / 藿E1明天（0随机） | 102,873,735.3 | 46 | — |
-| **7(9)金** | `7-cost-optimized-24000-freesr-data.json` | 艾莲E2星神 / 耀E1舞 / 晴E2下一页 / 藿E1明天（0随机） | 119,861,226.1 | 46 | **1.19 亿** |
-| **8(10)金** | `8-cost-freesr-data.json` | 原始只读基线配装（艾莲E2专武 / 藿E1同一种心情） | 108,311,684.5 | 39 | — |
-| **8(10)金** | `8-cost-optimized-freesr-data.json` | 艾莲E2专武（异端4）/ 耀E1舞 / 晴E2记忆 / 藿E1明天 | 124,576,187.8 | 49 | — |
-| **8(10)金** | `8-cost-optimized-23066-freesr-data.json` | 艾莲E2专武（天才4充能绳）/ 耀E1舞 / 晴E2下一页 / 藿E1明天 | 130,449,758.2 | 48 | — |
-| **8(10)金** | `8-cost-optimized-24000-23067-freesr-data.json` | 艾莲E2星神 / 耀E1**闪亮如她** / 晴E2下一页 / 藿E1明天 | 134,230,322.0 | 46 | — |
-| **8(10)金** | `8-cost-optimized-24000-e2astra-freesr-data.json` | 艾莲E2星神 / 耀**E2**舞 / 晴E2下一页 / 藿E1明天 | 136,935,265.2 | 46 | — |
-| **8(10)金** | `8-cost-optimized-24000-23063-freesr-data.json` | 艾莲E2星神 / 耀E1舞 / 晴E2**你将起身歌唱** / 藿E1心情（0随机） | **141,308,789.4** | 58 | **1.37 亿** |
-| **11(13)金** | `11-cost-optimized-e6-24000-freesr-data.json` | 艾莲**E6**星神 / 耀E1舞 / 晴E2**焚影** / 藿E1心情（0随机） | **237,832,703.3** | 61 | **2.30 亿** |
-| **12(14)金** | `12-cost-optimized-e6-freesr-data.json` | 艾莲E6专武 / 耀E1舞 / 晴E2下一页 / 藿E1等价交换 | 259,960,573.2 | 61 | — |
-| **12(14)金** | `12-cost-optimized-e6-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1舞 / 晴E2记忆 / 藿E1明天（0随机） | **265,441,988.4** | 61 | — |
-| **13(15)金** | `13-cost-optimized-e6-23067-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2下一页 / 藿E1明天（0随机） | 304,237,070.0 | 64 | — |
-| **13(15)金** | `13-cost-optimized-e6-23067-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2下一页 / 藿E1等价交换 | **316,795,808.2** | 67 | — |
-| **14(16)金** | `14-cost-optimized-e6-23067-23063-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2你将起身歌唱 / 藿E1等价交换 | 344,986,613.6 | 67 | — |
-| **14(16)金** | `14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2你将起身歌唱 / 藿E1明天（0随机） | **354,679,662.0** | 65 | — |
-| **15(17)金** | `15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json` | 艾莲E6专武 / 耀**E2**闪亮如她 / 晴E2你将起身歌唱 / 藿E1明天（0随机） | **405,556,289.9** | 65 | — |
+| 金数（隐/原） | 配装文件（`freesr-data/`） | 核心阵容与光锥 | 单体 300 AV 模拟 | 动数 | 搜轴引擎 | 实机核验（205速/30韧性/物冰量弱） |
+| :--- | :--- | :--- | ---: | :---: | :---: | :--- |
+| **6(8)金** | `6-cost-optimized-24000-e0astra-freesr-data.json` | 艾莲E2星神 / 耀E0舞 / 晴E2记忆 / 藿E1明天（0随机） | 95,824,368.7 | 46 | **NN** | **9,551 万** *(旧轴)* |
+| **7(9)金** | `7-cost-optimized-e1robins-freesr-data.json` | 艾莲E2专武 / 耀E1舞 / 晴E1下一页 / 藿E1明天（0随机） | 93,519,304.9 | 48 | GPU | — |
+| **7(9)金** | `7-cost-optimized-e0astra-freesr-data.json` | 艾莲E2专武 / 耀E0舞 / 晴E2记忆 / 藿E1明天（0随机） | 102,873,735.3 | 46 | GPU | — |
+| **7(9)金** | `7-cost-optimized-24000-freesr-data.json` | 艾莲E2星神 / 耀E1舞 / 晴E2下一页 / 藿E1明天（0随机） | 119,861,226.1 | 46 | GPU | **1.19 亿** |
+| **8(10)金** | `8-cost-freesr-data.json` | 原始只读基线配装（艾莲E2专武 / 藿E1同一种心情） | 110,451,744.4 | 40 | **NN** | — |
+| **8(10)金** | `8-cost-optimized-freesr-data.json` | 艾莲E2专武（异端4）/ 耀E1舞 / 晴E2记忆 / 藿E1明天 | 126,028,059.3 | 50 | **NN-FT** | — |
+| **8(10)金** | `8-cost-optimized-23066-freesr-data.json` | 艾莲E2专武（天才4充能绳）/ 耀E1舞 / 晴E2下一页 / 藿E1明天 | 131,001,803.4 | 48 | **NN** | — |
+| **8(10)金** | `8-cost-optimized-24000-23067-freesr-data.json` | 艾莲E2星神 / 耀E1**闪亮如她** / 晴E2下一页 / 藿E1明天 | 134,230,322.0 | 46 | GPU | — |
+| **8(10)金** | `8-cost-optimized-24000-e2astra-freesr-data.json` | 艾莲E2星神 / 耀**E2**舞 / 晴E2下一页 / 藿E1明天 | 137,544,857.6 | 46 | **NN** | — |
+| **8(10)金** | `8-cost-optimized-24000-23063-freesr-data.json` | 艾莲E2星神 / 耀E1舞 / 晴E2**你将起身歌唱** / 藿E1心情（0随机） | **141,308,789.4** | 58 | GPU | **1.37 亿** |
+| **11(13)金** | `11-cost-optimized-e6-24000-freesr-data.json` | 艾莲**E6**星神 / 耀E1舞 / 晴E2**焚影** / 藿E1心情（0随机） | **238,652,070.7** | 61 | **NN** | **2.30 亿** *(旧轴)* |
+| **12(14)金** | `12-cost-optimized-e6-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1舞 / 晴E2记忆 / 藿E1明天（0随机） | 265,441,988.4 | 61 | GPU | — |
+| **12(14)金** | `12-cost-optimized-e6-freesr-data.json` | 艾莲E6专武 / 耀E1舞 / 晴E2下一页 / 藿E1等价交换 | **282,539,304.4** | 65 | **NN** | — |
+| **13(15)金** | `13-cost-optimized-e6-23067-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2下一页 / 藿E1明天（0随机） | 316,309,691.3 | 65 | **NN** | — |
+| **13(15)金** | `13-cost-optimized-e6-23067-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2下一页 / 藿E1等价交换 | **316,952,252.4** | 67 | **NN** | — |
+| **14(16)金** | `14-cost-optimized-e6-23067-23063-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2你将起身歌唱 / 藿E1等价交换 | 344,986,613.6 | 67 | GPU | — |
+| **14(16)金** | `14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json` | 艾莲E6专武 / 耀E1闪亮如她 / 晴E2你将起身歌唱 / 藿E1明天（0随机） | **369,174,820.7** | 67 | **NN** | — |
+| **15(17)金** | `15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json` | 艾莲E6专武 / 耀**E2**闪亮如她 / 晴E2你将起身歌唱 / 藿E1明天（0随机） | **424,589,204.9** | 67 | **NN-FT** | — |
 
 ---
 

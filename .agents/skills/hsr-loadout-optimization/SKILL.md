@@ -39,6 +39,17 @@ Set-Location D:\CODE\hsr-battle-simulator
 # Verify exact 100% replay parity of any saved rotation (auto-pairs with freesr-data/<same-filename>)
 .\target\release\hsr-battle-simulator.exe replay `
   --rotation D:\CODE\hsr-battle-simulator\rotations\14-cost-optimized-e6-23067-23063-noqpq-freesr-data.json
+
+# Neural-network-guided rotation search (FiLM-ResMLP via OpenCL, optional --nn-model also supported on gpu-beam & optimize)
+.\target\release\hsr-battle-simulator.exe nn-search `
+  --freesr freesr-data\12-cost-optimized-e6-freesr-data.json `
+  --nn-model models\base_film_resmlp.hsrnn `
+  --beam 2048 --rollouts 16384 --save-rotation
+
+# Optional ~35s single-config fine-tuning on local RTX 4060 (PyTorch CUDA .venv) for record pushing
+.\.venv\Scripts\python.exe -u nn\finetune.py `
+  --freesr freesr-data\8-cost-optimized-freesr-data.json `
+  --rounds 2 --export-beam 1024 --export-rollouts 4096 --final-beam 4096 --final-rollouts 32768 --save-rotation
 ```
 - Omit `--gpu` (and use `--beam 64`) if running in a CPU-only environment; add `--no-qpq` for 100% deterministic non-QPQ searches, `--rank 1514:6` for Ellen E6, and `--astra-lc 23067:1` / `--robins-lc 23063:1` / `--huohuo-lc 21021:5` to lock specific lightcones.
 - **Locked QPQ Search Requirement**: When comparing QPQ vs No-QPQ, ALWAYS run QPQ as a separate run with **`--huohuo-lc 21021:5`**. Open-pool Stage 1 Auto AI strongly favors `21055` and prematurely drops `21021`, whereas Beam-4096 on a QPQ-locked shell can beat No-QPQ.

@@ -217,6 +217,60 @@ pub struct GpuEngine {
     k_expand_beam: ClKernel,
     k_gather_states: ClKernel,
     k_rollout_batch: ClKernel,
+    k_expand_beam_nn: ClKernel,
+    k_nn_eval: ClKernel,
+    k_nn_rollout_init: ClKernel,
+    k_nn_rollout_step: ClKernel,
+}
+
+pub struct GpuNnWeights {
+    pub model: crate::nn::NnModel,
+    b_state_w: ClMem,
+    cl_release: unsafe extern "system" fn(ClMem) -> ClInt,
+}
+
+unsafe impl Send for GpuNnWeights {}
+unsafe impl Sync for GpuNnWeights {}
+
+impl Drop for GpuNnWeights {
+    fn drop(&mut self) {
+        if !self.b_state_w.is_null() {
+            unsafe {
+                (self.cl_release)(self.b_state_w);
+            }
+            self.b_state_w = std::ptr::null_mut();
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NnSearchConfig {
+    /// Blend factor for NN predicted total damage vs heuristic_value (1.0 = pure NN Value).
+    pub nn_value_blend: f64,
+    /// Small log-policy prior weight scaled by auto_scale (e.g. 0.002).
+    pub policy_prior_weight: f64,
+}
+
+impl Default for NnSearchConfig {
+    fn default() -> Self {
+        Self {
+            nn_value_blend: 1.0,
+            policy_prior_weight: 0.002,
+        }
+    }
+}
+
+/// Canonical deterministic damage scale for a `(freesr, config)` pair (Default Auto AI total damage).
+pub fn canonical_auto_scale(
+    gd: &Arc<GameData>,
+    fsr: &FreesrRoot,
+    cfg: &SimConfig,
+) -> Result<f64, String> {
+    let mut base_cfg = cfg.clone();
+    base_cfg.ai_policy = crate::types::AiPolicy::default();
+    let mut sim = BattleSim::new_shared(Arc::clone(gd), fsr, base_cfg)?;
+    sim.run_auto();
+    Ok(sim.total_damage.max(1.0))
 }
 
 unsafe impl Send for GpuEngine {}
@@ -819,6 +873,10 @@ impl GpuEngine {
             let k_expand_beam = make_kernel("expand_beam_batch")?;
             let k_gather_states = make_kernel("gather_states")?;
             let k_rollout_batch = make_kernel("rollout_perturb_batch")?;
+            let k_expand_beam_nn = make_kernel("expand_beam_nn_sim")?;
+            let k_nn_eval = make_kernel("nn_eval_states")?;
+            let k_nn_rollout_init = make_kernel("nn_rollout_init")?;
+            let k_nn_rollout_step = make_kernel("nn_rollout_step_apply")?;
 
             let engine = Self {
                 api,
@@ -830,6 +888,10 @@ impl GpuEngine {
                 k_expand_beam,
                 k_gather_states,
                 k_rollout_batch,
+                k_expand_beam_nn,
+                k_nn_eval,
+                k_nn_rollout_init,
+                k_nn_rollout_step,
             };
             engine.verify_abi_sizes()?;
             Ok(engine)
@@ -1075,6 +1137,18 @@ impl GpuEngine {
         cfg: &SimConfig,
         beam_width: usize,
     ) -> Result<(f64, Vec<CombatOp>, BattleSim, GpuBeamStats), String> {
+        let (dmg, ops, sim, stats, _) = self.beam_search_combat_with_top(gd, fsr, cfg, beam_width)?;
+        Ok((dmg, ops, sim, stats))
+    }
+
+    /// Same as `beam_search_combat`, also returning up to Top-24 CPU-verified finished trajectories.
+    pub fn beam_search_combat_with_top(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        beam_width: usize,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, GpuBeamStats, Vec<(f64, Vec<CombatOp>)>), String> {
         let t0 = std::time::Instant::now();
         let bw = beam_width.max(32);
 
@@ -1312,6 +1386,7 @@ impl GpuEngine {
         let mut max_parity_err = 0.0f64;
         let mut verified_count = 0usize;
 
+        let mut top_verified: Vec<(f64, Vec<CombatOp>)> = Vec::new();
         for &(gpu_dmg, nid) in &finished_top {
             let ops = reconstruct_ops(&op_arena, nid);
             if let Ok(cpu_sim) = replay_ops(gd, fsr, cfg, &ops) {
@@ -1324,6 +1399,7 @@ impl GpuEngine {
                 if rel_err > max_parity_err {
                     max_parity_err = rel_err;
                 }
+                top_verified.push((cpu_sim.total_damage, ops.clone()));
                 if cpu_sim.total_damage > best_cpu_dmg {
                     best_cpu_dmg = cpu_sim.total_damage;
                     best_gpu_reported = gpu_dmg;
@@ -1348,7 +1424,7 @@ impl GpuEngine {
             best_cpu_verified_damage: best_cpu_dmg,
             max_rel_parity_error: max_parity_err,
         };
-        Ok((best_cpu_dmg, best_ops, best_cpu_sim, stats))
+        Ok((best_cpu_dmg, best_ops, best_cpu_sim, stats, top_verified))
     }
 
     /// Run `num_rollouts` massively-parallel full-300AV perturbed rollouts around `seed_ops` on RTX 4060!
@@ -1361,6 +1437,24 @@ impl GpuEngine {
         num_rollouts: usize,
         rng_seed: u64,
     ) -> Result<(f64, Vec<CombatOp>, BattleSim, f64), String> {
+        let (dmg, ops, sim, ms, _) =
+            self.rollout_refine_with_samples(gd, fsr, cfg, seed_ops, num_rollouts, rng_seed, 16, 0)?;
+        Ok((dmg, ops, sim, ms))
+    }
+
+    /// Perturbed GPU rollouts returning `(best_dmg, best_ops, best_sim, elapsed_ms, sampled_trajs)`.
+    /// Each `sampled_trajs` entry is `(cpu_verified_dmg, ops, is_elite)`.
+    pub fn rollout_refine_with_samples(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        seed_ops: &[CombatOp],
+        num_rollouts: usize,
+        rng_seed: u64,
+        num_elite: usize,
+        num_explore: usize,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, f64, Vec<(f64, Vec<CombatOp>, bool)>), String> {
         let t0 = std::time::Instant::now();
         let init_cpu = BattleSim::new_shared(Arc::clone(gd), fsr, cfg.clone())?;
         let params = pack_team_params(&init_cpu);
@@ -1421,10 +1515,21 @@ impl GpuEngine {
         let mut dmgs = vec![0.0f64; n];
         self.read_buf(b_out_dmg, &mut dmgs)?;
 
-        // Pick top-16 rollout indices by GPU damage
+        // Pick top-`num_elite` elite rollout indices + `num_explore` diverse percentile indices
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| dmgs[b].partial_cmp(&dmgs[a]).unwrap_or(std::cmp::Ordering::Equal));
-        order.truncate(16);
+        let elite_take = num_elite.min(n).max(1);
+        let mut picked_indices: Vec<(usize, bool)> = Vec::with_capacity(elite_take + num_explore);
+        for &idx in order.iter().take(elite_take) {
+            picked_indices.push((idx, true));
+        }
+        if num_explore > 0 && n > elite_take {
+            let span = n - elite_take;
+            for k in 0..num_explore {
+                let pos = elite_take + ((k * span) / num_explore.max(1)).min(span - 1);
+                picked_indices.push((order[pos], false));
+            }
+        }
 
         let mut all_ops = vec![0u8; n * max_ops];
         let mut all_lens = vec![0u32; n];
@@ -1441,14 +1546,16 @@ impl GpuEngine {
         let mut best_sim = replay_ops(gd, fsr, cfg, seed_ops)?;
         let mut best_dmg = best_sim.total_damage;
         let mut best_ops = seed_ops.to_vec();
+        let mut sampled_trajs: Vec<(f64, Vec<CombatOp>, bool)> = Vec::with_capacity(picked_indices.len());
 
-        for idx in order {
+        for (idx, is_elite) in picked_indices {
             let l = (all_lens[idx] as usize).min(max_ops);
             let ops: Vec<CombatOp> = all_ops[idx * max_ops..idx * max_ops + l]
                 .iter()
                 .map(|&b| gpu_op_to_combat_op(b))
                 .collect();
             if let Ok(sim) = replay_ops(gd, fsr, cfg, &ops) {
+                sampled_trajs.push((sim.total_damage, ops.clone(), is_elite));
                 if sim.total_damage > best_dmg {
                     best_dmg = sim.total_damage;
                     best_ops = ops;
@@ -1457,7 +1564,802 @@ impl GpuEngine {
             }
         }
 
-        Ok((best_dmg, best_ops, best_sim, t0.elapsed().as_secs_f64() * 1000.0))
+        Ok((
+            best_dmg,
+            best_ops,
+            best_sim,
+            t0.elapsed().as_secs_f64() * 1000.0,
+            sampled_trajs,
+        ))
+    }
+
+    // ── Neural Network (FiLM-ResMLP) OpenCL Upload, Evaluation, Beam Search & Policy Rollouts ──
+
+    pub fn upload_nn_weights(&self, model: crate::nn::NnModel) -> Result<GpuNnWeights, String> {
+        let b_state_w = self.alloc_ro(&model.state_weights)?;
+        Ok(GpuNnWeights {
+            model,
+            b_state_w,
+            cl_release: self.api.clReleaseMemObject,
+        })
+    }
+
+    /// Evaluate FiLM-ResMLP directly on GPU for a slice of `GpuSimState` (used for CPU-GPU parity tests & diagnostics).
+    pub fn nn_eval_states_batch(
+        &self,
+        weights: &GpuNnWeights,
+        params: &GpuTeamParams,
+        states: &[GpuSimState],
+        auto_scale: f64,
+    ) -> Result<(Vec<f32>, Vec<[f32; GPU_NUM_OPS]>), String> {
+        if states.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let n = states.len();
+        let team_feats = crate::nn::extract_team_features(params, auto_scale);
+        let film = weights.model.encode_team(&team_feats);
+        let indices: Vec<u32> = (0..n as u32).collect();
+
+        let b_params = self.alloc_ro(std::slice::from_ref(params))?;
+        let b_film = self.alloc_ro(&film)?;
+        let b_states = self.alloc_ro(states)?;
+        let b_idx = self.alloc_ro(&indices)?;
+        let b_vals = self.alloc_rw(n * std::mem::size_of::<f32>())?;
+        let b_probs = self.alloc_rw(n * GPU_NUM_OPS * std::mem::size_of::<f32>())?;
+
+        let cnt_u32 = n as u32;
+        let run_res = unsafe {
+            (self.api.clSetKernelArg)(self.k_nn_eval, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 1, std::mem::size_of::<ClMem>(), &weights.b_state_w as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 2, std::mem::size_of::<ClMem>(), &b_film as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 3, std::mem::size_of::<ClMem>(), &b_states as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 4, std::mem::size_of::<ClMem>(), &b_idx as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 5, std::mem::size_of::<f64>(), &auto_scale as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 6, std::mem::size_of::<ClMem>(), &b_vals as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 7, std::mem::size_of::<ClMem>(), &b_probs as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 8, std::mem::size_of::<u32>(), &cnt_u32 as *const _ as *const c_void);
+
+            let local: usize = 64;
+            let global: usize = ((n + local - 1) / local) * local;
+            let err = (self.api.clEnqueueNDRangeKernel)(
+                self.queue,
+                self.k_nn_eval,
+                1,
+                std::ptr::null(),
+                &global,
+                &local,
+                0,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            );
+            (self.api.clFinish)(self.queue);
+            err
+        };
+        if run_res != 0 {
+            self.release(b_params);
+            self.release(b_film);
+            self.release(b_states);
+            self.release(b_idx);
+            self.release(b_vals);
+            self.release(b_probs);
+            return Err(format!("nn_eval_states err={}", run_res));
+        }
+
+        let mut vals = vec![0.0f32; n];
+        let mut flat_probs = vec![0.0f32; n * GPU_NUM_OPS];
+        self.read_buf(b_vals, &mut vals)?;
+        self.read_buf(b_probs, &mut flat_probs)?;
+
+        self.release(b_params);
+        self.release(b_film);
+        self.release(b_states);
+        self.release(b_idx);
+        self.release(b_vals);
+        self.release(b_probs);
+
+        let mut probs = Vec::with_capacity(n);
+        for i in 0..n {
+            let mut arr = [0.0f32; GPU_NUM_OPS];
+            arr.copy_from_slice(&flat_probs[i * GPU_NUM_OPS..(i + 1) * GPU_NUM_OPS]);
+            probs.push(arr);
+        }
+        Ok((vals, probs))
+    }
+
+    pub fn nn_beam_search_combat(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        weights: &GpuNnWeights,
+        beam_width: usize,
+        nn_cfg: NnSearchConfig,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, GpuBeamStats), String> {
+        let (dmg, ops, sim, stats, _) =
+            self.nn_beam_search_combat_with_top(gd, fsr, cfg, weights, beam_width, nn_cfg)?;
+        Ok((dmg, ops, sim, stats))
+    }
+
+    /// NN-Guided GPU Beam Search using relaxed legality (`is_op_legal_nn`) + fused FiLM-ResMLP Value & Policy prior.
+    pub fn nn_beam_search_combat_with_top(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        weights: &GpuNnWeights,
+        beam_width: usize,
+        nn_cfg: NnSearchConfig,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, GpuBeamStats, Vec<(f64, Vec<CombatOp>)>), String> {
+        let t0 = std::time::Instant::now();
+        let bw = beam_width.max(32);
+
+        let auto_scale = canonical_auto_scale(gd, fsr, cfg)?;
+        let init_cpu = BattleSim::new_shared(Arc::clone(gd), fsr, cfg.clone())?;
+        let params = pack_team_params(&init_cpu);
+        let init_state = pack_sim_state(&init_cpu);
+
+        let team_feats = crate::nn::extract_team_features(&params, auto_scale);
+        let film = weights.model.encode_team(&team_feats);
+
+        let bucket_size = 10.0;
+        let num_buckets = ((cfg.max_av / bucket_size).ceil() as usize).max(1) + 1;
+
+        let mut op_arena: Vec<(u32, u8)> = Vec::with_capacity(bw * 120);
+        op_arena.push((u32::MAX, 0));
+
+        let seed_policies = crate::optimizer::collect_fast_seed_policies(gd, fsr, cfg);
+        let mut bucket_states: Vec<Vec<(GpuSimState, u32, f64, f64, u64)>> =
+            vec![Vec::new(); num_buckets];
+        let mut best_auto_ops: Vec<CombatOp> = Vec::new();
+        let mut best_auto_dmg: f64 = -1.0;
+
+        for (_, pol) in &seed_policies {
+            let mut seeded_cpu = init_cpu.clone();
+            seeded_cpu.config.ai_policy = pol.clone();
+            let (auto_states, auto_ops_list, auto_dmg) =
+                seed_auto_gpu_states(&seeded_cpu, bucket_size, num_buckets, &mut op_arena);
+            for (b_idx, st, node_id, sc, dmg, h) in auto_states {
+                if b_idx < num_buckets {
+                    bucket_states[b_idx].push((st, node_id, sc, dmg, h));
+                }
+            }
+            if auto_dmg > best_auto_dmg {
+                best_auto_dmg = auto_dmg;
+                best_auto_ops = auto_ops_list;
+            }
+        }
+        bucket_states[0].push((init_state, 0, 0.0, init_state.total_damage, 0));
+
+        let mut finished_top: Vec<(f64, u32)> = Vec::new();
+        let max_children = bw * GPU_NUM_OPS;
+        let state_bytes = std::mem::size_of::<GpuSimState>();
+        let meta_bytes = std::mem::size_of::<GpuEvalMeta>();
+
+        let b_params = self.alloc_ro(std::slice::from_ref(&params))?;
+        let b_film = self.alloc_ro(&film)?;
+        let b_parents = self.alloc_rw(bw * state_bytes)?;
+        let b_children = self.alloc_rw(max_children * state_bytes)?;
+        let b_meta = self.alloc_rw(max_children * meta_bytes)?;
+        let b_gather_idx = self.alloc_rw(bw * std::mem::size_of::<u32>())?;
+        let b_bucket_gather_idx = self.alloc_rw(max_children * std::mem::size_of::<u32>())?;
+        let b_bucket_out = self.alloc_rw(max_children * state_bytes)?;
+        let b_eval_idx = self.alloc_rw(max_children * std::mem::size_of::<u32>())?;
+        let b_eval_vals = self.alloc_rw(max_children * std::mem::size_of::<f32>())?;
+        let b_eval_probs = self.alloc_rw(max_children * GPU_NUM_OPS * std::mem::size_of::<f32>())?;
+        let b_parent_idx = self.alloc_ro(&(0..bw as u32).collect::<Vec<u32>>())?;
+        let b_parent_vals = self.alloc_rw(bw * std::mem::size_of::<f32>())?;
+        let b_parent_probs = self.alloc_rw(bw * GPU_NUM_OPS * std::mem::size_of::<f32>())?;
+
+        let mut host_meta = vec![GpuEvalMeta::default(); max_children];
+        let mut host_eval_vals = vec![0.0f32; max_children];
+        let mut host_parent_probs = vec![0.0f32; bw * GPU_NUM_OPS];
+        let mut eval_indices: Vec<u32> = Vec::with_capacity(max_children);
+        let mut total_gpu_evals: u64 = 0;
+        let mut total_kernel_launches: u32 = 0;
+
+        let blend = nn_cfg.nn_value_blend.clamp(0.0, 1.0);
+        let prior_w = nn_cfg.policy_prior_weight.max(0.0);
+
+        let release_all = || {
+            self.release(b_params);
+            self.release(b_film);
+            self.release(b_parents);
+            self.release(b_children);
+            self.release(b_meta);
+            self.release(b_gather_idx);
+            self.release(b_bucket_gather_idx);
+            self.release(b_bucket_out);
+            self.release(b_eval_idx);
+            self.release(b_eval_vals);
+            self.release(b_eval_probs);
+            self.release(b_parent_idx);
+            self.release(b_parent_vals);
+            self.release(b_parent_probs);
+        };
+
+        for b in 0..num_buckets {
+            let mut cur_bucket = std::mem::take(&mut bucket_states[b]);
+            if cur_bucket.is_empty() {
+                continue;
+            }
+            let selected = prune_bucket_entries(&mut cur_bucket, bw);
+            let mut frontier_len = selected.len();
+            let mut frontier_node_ids: Vec<u32> = selected.iter().map(|x| x.1).collect();
+            let init_frontier_states: Vec<GpuSimState> = selected.iter().map(|x| x.0).collect();
+            if let Err(e) = self.write_buf(b_parents, &init_frontier_states) {
+                release_all();
+                return Err(e);
+            }
+
+            let target_av = ((b + 1) as f64) * bucket_size;
+
+            for _step in 0..48 {
+                if frontier_len == 0 {
+                    break;
+                }
+                let n_cand = frontier_len * GPU_NUM_OPS;
+                let f_u32 = frontier_len as u32;
+
+                // Optional parent policy prior evaluation (fast: only `frontier_len` states!)
+                if prior_w > 0.0 {
+                    let err = unsafe {
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 1, std::mem::size_of::<ClMem>(), &weights.b_state_w as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 2, std::mem::size_of::<ClMem>(), &b_film as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 3, std::mem::size_of::<ClMem>(), &b_parents as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 4, std::mem::size_of::<ClMem>(), &b_parent_idx as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 5, std::mem::size_of::<f64>(), &auto_scale as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 6, std::mem::size_of::<ClMem>(), &b_parent_vals as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 7, std::mem::size_of::<ClMem>(), &b_parent_probs as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 8, std::mem::size_of::<u32>(), &f_u32 as *const _ as *const c_void);
+                        let local: usize = 64;
+                        let global: usize = ((frontier_len + local - 1) / local) * local;
+                        (self.api.clEnqueueNDRangeKernel)(
+                            self.queue,
+                            self.k_nn_eval,
+                            1,
+                            std::ptr::null(),
+                            &global,
+                            &local,
+                            0,
+                            std::ptr::null(),
+                            std::ptr::null_mut(),
+                        )
+                    };
+                    if err != 0 {
+                        release_all();
+                        return Err(format!("nn_eval_states(parents) err={}", err));
+                    }
+                    total_kernel_launches += 1;
+                }
+
+                // Expand all 8 ops per parent with relaxed legality (`expand_beam_nn_sim`)
+                let err = unsafe {
+                    (self.api.clSetKernelArg)(self.k_expand_beam_nn, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+                    (self.api.clSetKernelArg)(self.k_expand_beam_nn, 1, std::mem::size_of::<ClMem>(), &b_parents as *const _ as *const c_void);
+                    (self.api.clSetKernelArg)(self.k_expand_beam_nn, 2, std::mem::size_of::<ClMem>(), &b_children as *const _ as *const c_void);
+                    (self.api.clSetKernelArg)(self.k_expand_beam_nn, 3, std::mem::size_of::<ClMem>(), &b_meta as *const _ as *const c_void);
+                    (self.api.clSetKernelArg)(self.k_expand_beam_nn, 4, std::mem::size_of::<u32>(), &f_u32 as *const _ as *const c_void);
+                    let local: usize = 128;
+                    let global: usize = ((n_cand + local - 1) / local) * local;
+                    let e = (self.api.clEnqueueNDRangeKernel)(
+                        self.queue,
+                        self.k_expand_beam_nn,
+                        1,
+                        std::ptr::null(),
+                        &global,
+                        &local,
+                        0,
+                        std::ptr::null(),
+                        std::ptr::null_mut(),
+                    );
+                    (self.api.clFinish)(self.queue);
+                    e
+                };
+                if err != 0 {
+                    release_all();
+                    return Err(format!("expand_beam_nn_sim err={}", err));
+                }
+                total_gpu_evals += n_cand as u64;
+                total_kernel_launches += 1;
+
+                if let Err(e) = self.read_buf(b_meta, &mut host_meta[..n_cand]) {
+                    release_all();
+                    return Err(e);
+                }
+                if prior_w > 0.0 {
+                    if let Err(e) = self.read_buf(b_parent_probs, &mut host_parent_probs[..frontier_len * GPU_NUM_OPS]) {
+                        release_all();
+                        return Err(e);
+                    }
+                }
+
+                // Compact valid non-finished child indices for 100%-lockstep NN Value scoring!
+                eval_indices.clear();
+                for idx in 0..n_cand {
+                    let m = host_meta[idx];
+                    if m.valid != 0 && m.finished == 0 {
+                        eval_indices.push(idx as u32);
+                    }
+                }
+
+                if !eval_indices.is_empty() && blend > 0.0 {
+                    let eval_n = eval_indices.len();
+                    let eval_u32 = eval_n as u32;
+                    if let Err(e) = self.write_buf(b_eval_idx, &eval_indices) {
+                        release_all();
+                        return Err(e);
+                    }
+                    let err = unsafe {
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 1, std::mem::size_of::<ClMem>(), &weights.b_state_w as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 2, std::mem::size_of::<ClMem>(), &b_film as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 3, std::mem::size_of::<ClMem>(), &b_children as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 4, std::mem::size_of::<ClMem>(), &b_eval_idx as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 5, std::mem::size_of::<f64>(), &auto_scale as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 6, std::mem::size_of::<ClMem>(), &b_eval_vals as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 7, std::mem::size_of::<ClMem>(), &b_eval_probs as *const _ as *const c_void);
+                        (self.api.clSetKernelArg)(self.k_nn_eval, 8, std::mem::size_of::<u32>(), &eval_u32 as *const _ as *const c_void);
+                        let local: usize = 64;
+                        let global: usize = ((eval_n + local - 1) / local) * local;
+                        let e = (self.api.clEnqueueNDRangeKernel)(
+                            self.queue,
+                            self.k_nn_eval,
+                            1,
+                            std::ptr::null(),
+                            &global,
+                            &local,
+                            0,
+                            std::ptr::null(),
+                            std::ptr::null_mut(),
+                        );
+                        (self.api.clFinish)(self.queue);
+                        e
+                    };
+                    if err != 0 {
+                        release_all();
+                        return Err(format!("nn_eval_states(children) err={}", err));
+                    }
+                    total_kernel_launches += 1;
+                    if let Err(e) = self.read_buf(b_eval_vals, &mut host_eval_vals[..eval_n]) {
+                        release_all();
+                        return Err(e);
+                    }
+                    for (k, &cidx_u32) in eval_indices.iter().enumerate() {
+                        let cidx = cidx_u32 as usize;
+                        let heur = host_meta[cidx].score;
+                        let nn_total = host_meta[cidx].total_damage
+                            + (host_eval_vals[k] as f64).max(-0.5) * auto_scale;
+                        let mut combined = blend * nn_total + (1.0 - blend) * heur;
+                        if prior_w > 0.0 {
+                            let pr = (host_parent_probs[cidx] as f64).clamp(1e-4, 1.0);
+                            combined += prior_w * auto_scale * pr.ln();
+                        }
+                        host_meta[cidx].score = combined;
+                    }
+                }
+
+                // Classify valid children
+                let mut stay_cands: Vec<(usize, f64, f64, u64)> = Vec::new();
+                let mut promote_cands: Vec<(usize, usize, f64, f64, u64)> = Vec::new();
+
+                for idx in 0..n_cand {
+                    let m = host_meta[idx];
+                    if m.valid == 0 {
+                        continue;
+                    }
+                    if m.finished != 0 {
+                        let p_idx = idx / GPU_NUM_OPS;
+                        let op = (idx % GPU_NUM_OPS) as u8;
+                        let nid = op_arena.len() as u32;
+                        op_arena.push((frontier_node_ids[p_idx], op));
+                        finished_top.push((m.total_damage, nid));
+                    } else if m.total_av >= target_av - 1e-9 {
+                        let nb = ((m.total_av / bucket_size).floor() as usize)
+                            .min(num_buckets - 1)
+                            .max(b + 1);
+                        promote_cands.push((idx, nb, m.score, m.total_damage, m.dedup_hash));
+                    } else {
+                        stay_cands.push((idx, m.score, m.total_damage, m.dedup_hash));
+                    }
+                }
+
+                if !promote_cands.is_empty() {
+                    let mut by_b: HashMap<usize, Vec<(usize, f64, f64, u64)>> = HashMap::new();
+                    for (cidx, nb, sc, dmg, h) in promote_cands {
+                        by_b.entry(nb).or_default().push((cidx, sc, dmg, h));
+                    }
+                    let mut pull_indices: Vec<u32> = Vec::new();
+                    let mut pull_meta: Vec<(usize, u32, f64, f64, u64)> = Vec::new();
+                    for (nb, mut list) in by_b {
+                        let kept = select_top_indices(&mut list, bw);
+                        for (cidx, sc, dmg, h) in kept {
+                            let p_idx = cidx / GPU_NUM_OPS;
+                            let op = (cidx % GPU_NUM_OPS) as u8;
+                            let nid = op_arena.len() as u32;
+                            op_arena.push((frontier_node_ids[p_idx], op));
+                            pull_indices.push(cidx as u32);
+                            pull_meta.push((nb, nid, sc, dmg, h));
+                        }
+                    }
+                    if !pull_indices.is_empty() {
+                        let cnt = pull_indices.len();
+                        if let Err(e) = self.write_buf(b_bucket_gather_idx, &pull_indices) {
+                            release_all();
+                            return Err(e);
+                        }
+                        if let Err(e) = self.launch_gather(b_children, b_bucket_gather_idx, b_bucket_out, cnt) {
+                            release_all();
+                            return Err(e);
+                        }
+                        let mut pulled = vec![init_state; cnt];
+                        if let Err(e) = self.read_buf(b_bucket_out, &mut pulled) {
+                            release_all();
+                            return Err(e);
+                        }
+                        for (i, (nb, nid, sc, dmg, h)) in pull_meta.into_iter().enumerate() {
+                            bucket_states[nb].push((pulled[i], nid, sc, dmg, h));
+                            if bucket_states[nb].len() > bw * 3 {
+                                bucket_states[nb].sort_by(|a, b| {
+                                    b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal)
+                                });
+                                bucket_states[nb].truncate(bw * 2);
+                            }
+                        }
+                    }
+                }
+
+                let kept_stay = select_top_indices(&mut stay_cands, bw);
+                if kept_stay.is_empty() {
+                    frontier_len = 0;
+                    break;
+                }
+                let mut gather_idx: Vec<u32> = Vec::with_capacity(kept_stay.len());
+                let mut next_node_ids: Vec<u32> = Vec::with_capacity(kept_stay.len());
+                for (cidx, _sc, _dmg, _h) in kept_stay {
+                    let p_idx = cidx / GPU_NUM_OPS;
+                    let op = (cidx % GPU_NUM_OPS) as u8;
+                    let nid = op_arena.len() as u32;
+                    op_arena.push((frontier_node_ids[p_idx], op));
+                    gather_idx.push(cidx as u32);
+                    next_node_ids.push(nid);
+                }
+                frontier_len = gather_idx.len();
+                frontier_node_ids = next_node_ids;
+                if let Err(e) = self.write_buf(b_gather_idx, &gather_idx) {
+                    release_all();
+                    return Err(e);
+                }
+                if let Err(e) = self.launch_gather(b_children, b_gather_idx, b_parents, frontier_len) {
+                    release_all();
+                    return Err(e);
+                }
+            }
+
+            if finished_top.len() > 256 {
+                finished_top.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                finished_top.truncate(64);
+            }
+        }
+
+        release_all();
+
+        finished_top.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        finished_top.truncate(24);
+
+        let mut best_cpu_sim = replay_ops(gd, fsr, cfg, &best_auto_ops).unwrap_or_else(|_| {
+            let mut s = init_cpu.clone();
+            s.run_auto();
+            s
+        });
+        let mut best_cpu_dmg = best_cpu_sim.total_damage.max(best_auto_dmg);
+        let mut best_ops = best_auto_ops;
+        let mut best_gpu_reported = 0.0f64;
+        let mut max_parity_err = 0.0f64;
+        let mut verified_count = 0usize;
+        let mut top_verified: Vec<(f64, Vec<CombatOp>)> = Vec::new();
+
+        for &(gpu_dmg, nid) in &finished_top {
+            let ops = reconstruct_ops(&op_arena, nid);
+            if let Ok(cpu_sim) = replay_ops(gd, fsr, cfg, &ops) {
+                verified_count += 1;
+                let rel_err = if cpu_sim.total_damage > 1.0 {
+                    ((gpu_dmg - cpu_sim.total_damage) / cpu_sim.total_damage).abs()
+                } else {
+                    0.0
+                };
+                if rel_err > max_parity_err {
+                    max_parity_err = rel_err;
+                }
+                top_verified.push((cpu_sim.total_damage, ops.clone()));
+                if cpu_sim.total_damage > best_cpu_dmg {
+                    best_cpu_dmg = cpu_sim.total_damage;
+                    best_gpu_reported = gpu_dmg;
+                    best_ops = ops;
+                    best_cpu_sim = cpu_sim;
+                }
+            }
+        }
+        if best_gpu_reported == 0.0 && !finished_top.is_empty() {
+            best_gpu_reported = finished_top[0].0;
+        }
+        let _ = best_auto_dmg;
+
+        let stats = GpuBeamStats {
+            device_name: self.info.device_name.clone(),
+            beam_width: bw,
+            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            total_gpu_evals,
+            total_kernel_launches,
+            verified_top_candidates: verified_count,
+            best_gpu_damage: best_gpu_reported,
+            best_cpu_verified_damage: best_cpu_dmg,
+            max_rel_parity_error: max_parity_err,
+        };
+        Ok((best_cpu_dmg, best_ops, best_cpu_sim, stats, top_verified))
+    }
+
+    pub fn nn_policy_rollout(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        weights: &GpuNnWeights,
+        seed_ops: &[CombatOp],
+        num_rollouts: usize,
+        rng_seed: u64,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, f64), String> {
+        let (dmg, ops, sim, ms, _) = self.nn_policy_rollout_with_samples(
+            gd,
+            fsr,
+            cfg,
+            weights,
+            seed_ops,
+            num_rollouts,
+            rng_seed,
+            16,
+            0,
+        )?;
+        Ok((dmg, ops, sim, ms))
+    }
+
+    /// Lockstep multi-temperature NN Policy Rollouts (zero host-device sync across all 220 steps!).
+    pub fn nn_policy_rollout_with_samples(
+        &self,
+        gd: &Arc<GameData>,
+        fsr: &FreesrRoot,
+        cfg: &SimConfig,
+        weights: &GpuNnWeights,
+        seed_ops: &[CombatOp],
+        num_rollouts: usize,
+        rng_seed: u64,
+        num_elite: usize,
+        num_explore: usize,
+    ) -> Result<(f64, Vec<CombatOp>, BattleSim, f64, Vec<(f64, Vec<CombatOp>, bool)>), String> {
+        let t0 = std::time::Instant::now();
+        let auto_scale = canonical_auto_scale(gd, fsr, cfg)?;
+        let init_cpu = BattleSim::new_shared(Arc::clone(gd), fsr, cfg.clone())?;
+        let params = pack_team_params(&init_cpu);
+        let init_state = pack_sim_state(&init_cpu);
+
+        let team_feats = crate::nn::extract_team_features(&params, auto_scale);
+        let film = weights.model.encode_team(&team_feats);
+
+        let seed_gpu: Vec<u8> = seed_ops.iter().map(combat_op_to_gpu_op).collect();
+        let max_ops: usize = 256;
+        let max_steps: u32 = 220;
+        let mut seed_padded = vec![GPU_OP_STEP; max_ops];
+        let seed_len = seed_gpu.len().min(max_ops);
+        seed_padded[..seed_len].copy_from_slice(&seed_gpu[..seed_len]);
+
+        let n = num_rollouts.max(64);
+        let n_u32 = n as u32;
+        let sl_u32 = seed_len as u32;
+
+        let b_params = self.alloc_ro(std::slice::from_ref(&params))?;
+        let b_init = self.alloc_ro(std::slice::from_ref(&init_state))?;
+        let b_film = self.alloc_ro(&film)?;
+        let b_seed = self.alloc_ro(&seed_padded)?;
+        let b_states = self.alloc_rw(n * std::mem::size_of::<GpuSimState>())?;
+        let b_rng = self.alloc_rw(n * std::mem::size_of::<u64>())?;
+        let b_split = self.alloc_rw(n * std::mem::size_of::<u32>())?;
+        let b_wlen = self.alloc_rw(n * std::mem::size_of::<u32>())?;
+        let b_scur = self.alloc_rw(n * std::mem::size_of::<u32>())?;
+        let b_out_ops = self.alloc_rw(n * max_ops)?;
+        let b_out_lens = self.alloc_rw(n * std::mem::size_of::<u32>())?;
+        let b_out_dmg = self.alloc_rw(n * std::mem::size_of::<f64>())?;
+        let b_id_idx = self.alloc_rw(n * std::mem::size_of::<u32>())?;
+        let b_vals = self.alloc_rw(n * std::mem::size_of::<f32>())?;
+        let b_probs = self.alloc_rw(n * GPU_NUM_OPS * std::mem::size_of::<f32>())?;
+
+        let release_all = || {
+            self.release(b_params);
+            self.release(b_init);
+            self.release(b_film);
+            self.release(b_seed);
+            self.release(b_states);
+            self.release(b_rng);
+            self.release(b_split);
+            self.release(b_wlen);
+            self.release(b_scur);
+            self.release(b_out_ops);
+            self.release(b_out_lens);
+            self.release(b_out_dmg);
+            self.release(b_id_idx);
+            self.release(b_vals);
+            self.release(b_probs);
+        };
+
+        let local: usize = 64;
+        let global: usize = ((n + local - 1) / local) * local;
+
+        // 1. Initialize N rollout slots in VRAM
+        let init_err = unsafe {
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 0, std::mem::size_of::<ClMem>(), &b_init as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 1, std::mem::size_of::<u64>(), &rng_seed as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 2, std::mem::size_of::<u32>(), &sl_u32 as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 3, std::mem::size_of::<ClMem>(), &b_states as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 4, std::mem::size_of::<ClMem>(), &b_rng as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 5, std::mem::size_of::<ClMem>(), &b_split as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 6, std::mem::size_of::<ClMem>(), &b_wlen as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 7, std::mem::size_of::<ClMem>(), &b_scur as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 8, std::mem::size_of::<ClMem>(), &b_out_lens as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 9, std::mem::size_of::<ClMem>(), &b_out_dmg as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 10, std::mem::size_of::<ClMem>(), &b_id_idx as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_init, 11, std::mem::size_of::<u32>(), &n_u32 as *const _ as *const c_void);
+            (self.api.clEnqueueNDRangeKernel)(
+                self.queue,
+                self.k_nn_rollout_init,
+                1,
+                std::ptr::null(),
+                &global,
+                &local,
+                0,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+            )
+        };
+        if init_err != 0 {
+            release_all();
+            return Err(format!("nn_rollout_init err={}", init_err));
+        }
+
+        // Bind invariant kernel args once outside the step loop
+        unsafe {
+            (self.api.clSetKernelArg)(self.k_nn_eval, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 1, std::mem::size_of::<ClMem>(), &weights.b_state_w as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 2, std::mem::size_of::<ClMem>(), &b_film as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 3, std::mem::size_of::<ClMem>(), &b_states as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 4, std::mem::size_of::<ClMem>(), &b_id_idx as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 5, std::mem::size_of::<f64>(), &auto_scale as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 6, std::mem::size_of::<ClMem>(), &b_vals as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 7, std::mem::size_of::<ClMem>(), &b_probs as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_eval, 8, std::mem::size_of::<u32>(), &n_u32 as *const _ as *const c_void);
+
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 0, std::mem::size_of::<ClMem>(), &b_params as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 1, std::mem::size_of::<ClMem>(), &b_states as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 2, std::mem::size_of::<ClMem>(), &b_probs as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 3, std::mem::size_of::<ClMem>(), &b_rng as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 4, std::mem::size_of::<ClMem>(), &b_seed as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 5, std::mem::size_of::<u32>(), &sl_u32 as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 6, std::mem::size_of::<ClMem>(), &b_split as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 7, std::mem::size_of::<ClMem>(), &b_wlen as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 8, std::mem::size_of::<ClMem>(), &b_scur as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 9, std::mem::size_of::<ClMem>(), &b_out_ops as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 10, std::mem::size_of::<ClMem>(), &b_out_lens as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 11, std::mem::size_of::<ClMem>(), &b_out_dmg as *const _ as *const c_void);
+            (self.api.clSetKernelArg)(self.k_nn_rollout_step, 13, std::mem::size_of::<u32>(), &n_u32 as *const _ as *const c_void);
+        }
+
+        // 2. Enqueue all lockstep [nn_eval_states -> nn_rollout_step_apply] steps without host sync!
+        for step in 0..max_steps {
+            let err1 = unsafe {
+                (self.api.clEnqueueNDRangeKernel)(
+                    self.queue,
+                    self.k_nn_eval,
+                    1,
+                    std::ptr::null(),
+                    &global,
+                    &local,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if err1 != 0 {
+                release_all();
+                return Err(format!("nn_eval_states(rollout step {}) err={}", step, err1));
+            }
+            let err2 = unsafe {
+                (self.api.clSetKernelArg)(self.k_nn_rollout_step, 12, std::mem::size_of::<u32>(), &step as *const _ as *const c_void);
+                (self.api.clEnqueueNDRangeKernel)(
+                    self.queue,
+                    self.k_nn_rollout_step,
+                    1,
+                    std::ptr::null(),
+                    &global,
+                    &local,
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if err2 != 0 {
+                release_all();
+                return Err(format!("nn_rollout_step_apply(step {}) err={}", step, err2));
+            }
+        }
+        unsafe {
+            (self.api.clFinish)(self.queue);
+        }
+
+        let mut dmgs = vec![0.0f64; n];
+        if let Err(e) = self.read_buf(b_out_dmg, &mut dmgs) {
+            release_all();
+            return Err(e);
+        }
+
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| dmgs[b].partial_cmp(&dmgs[a]).unwrap_or(std::cmp::Ordering::Equal));
+        let elite_take = num_elite.min(n).max(1);
+        let mut picked_indices: Vec<(usize, bool)> = Vec::with_capacity(elite_take + num_explore);
+        for &idx in order.iter().take(elite_take) {
+            picked_indices.push((idx, true));
+        }
+        if num_explore > 0 && n > elite_take {
+            let span = n - elite_take;
+            for k in 0..num_explore {
+                let pos = elite_take + ((k * span) / num_explore.max(1)).min(span - 1);
+                picked_indices.push((order[pos], false));
+            }
+        }
+
+        let mut all_ops = vec![0u8; n * max_ops];
+        let mut all_lens = vec![0u32; n];
+        if let Err(e) = self.read_buf(b_out_ops, &mut all_ops) {
+            release_all();
+            return Err(e);
+        }
+        if let Err(e) = self.read_buf(b_out_lens, &mut all_lens) {
+            release_all();
+            return Err(e);
+        }
+        release_all();
+
+        let mut best_sim = if !seed_ops.is_empty() {
+            replay_ops(gd, fsr, cfg, seed_ops)?
+        } else {
+            let mut s = init_cpu.clone();
+            s.run_auto();
+            s
+        };
+        let mut best_dmg = best_sim.total_damage;
+        let mut best_ops = seed_ops.to_vec();
+        let mut sampled_trajs: Vec<(f64, Vec<CombatOp>, bool)> = Vec::with_capacity(picked_indices.len());
+
+        for (idx, is_elite) in picked_indices {
+            let l = (all_lens[idx] as usize).min(max_ops);
+            let ops: Vec<CombatOp> = all_ops[idx * max_ops..idx * max_ops + l]
+                .iter()
+                .map(|&b| gpu_op_to_combat_op(b))
+                .collect();
+            if let Ok(sim) = replay_ops(gd, fsr, cfg, &ops) {
+                sampled_trajs.push((sim.total_damage, ops.clone(), is_elite));
+                if sim.total_damage > best_dmg {
+                    best_dmg = sim.total_damage;
+                    best_ops = ops;
+                    best_sim = sim;
+                }
+            }
+        }
+
+        Ok((
+            best_dmg,
+            best_ops,
+            best_sim,
+            t0.elapsed().as_secs_f64() * 1000.0,
+            sampled_trajs,
+        ))
     }
 
     fn launch_gather(

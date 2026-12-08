@@ -23,3 +23,11 @@ desktop.ini
 *.bak
 .env
 .env.*
+
+# Neural network training datasets, checkpoints & run logs (keep models/*.hsrnn tracked)
+nn/data/
+nn/checkpoints/
+nn/runs/
+*.pt
+*.bin
+

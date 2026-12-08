@@ -2179,3 +2179,655 @@ __kernel void rollout_perturb_batch(
     out_dmg[gid] = s.total_damage;
     out_lens[gid] = out_len;
 }
+
+// ============================================================================
+// FiLM-ResMLP Policy + Value Neural Network OpenCL Kernels (HSRNN001)
+// Exact parity with src/nn.rs & nn/model.py!
+// ============================================================================
+
+#define NN_STATE_DIM 112
+#define NN_H 256
+#define NN_HH 128
+#define NN_BLOCKS 3
+#define NN_LN_EPS 1e-5f
+
+#define S_OFF_FC1_W 0
+#define S_OFF_FC1_B 28672
+#define S_OFF_LN1_G 28928
+#define S_OFF_LN1_B 29184
+#define S_OFF_BLOCKS 29440
+
+#define BLK_FC1_W 0
+#define BLK_FC1_B 65536
+#define BLK_LN1_G 65792
+#define BLK_LN1_B 66048
+#define BLK_FC2_W 66304
+#define BLK_FC2_B 131840
+#define BLK_STRIDE 132096
+
+#define S_OFF_VAL_FC1_W 425728
+#define S_OFF_VAL_FC1_B 458496
+#define S_OFF_VAL_FC2_W 458624
+#define S_OFF_POL_FC1_W 458752
+#define S_OFF_POL_FC1_B 491520
+#define S_OFF_POL_FC2_W 491648
+#define S_OFF_POL_FC2_B 492672
+#define S_OFF_VAL_FC2_B 492680
+
+static inline float nn_silu(float x) {
+    return x / (1.0f + exp(-x));
+}
+
+static inline int is_op_legal_nn(const __global GpuTeamParams* p, const GpuSimState* s, uchar op) {
+    if (s->finished != 0) return 0;
+    if (op == OP_STEP) return (s->pending_actor < 0) ? 1 : 0;
+    if (op == OP_BASIC) return (s->pending_actor >= 0) ? 1 : 0;
+    if (op == OP_SKILL) return (s->pending_actor >= 0 && s->sp > 0) ? 1 : 0;
+    if (s->ult_chain_depth >= 4u) return 0;
+    int cid = -1;
+    if (op == OP_ULT_ELLEN) cid = U_ELLEN;
+    else if (op == OP_ULT_ASTRA) cid = U_ASTRA;
+    else if (op == OP_ULT_ROBINS_ELLEN || op == OP_ULT_ROBINS_ASTRA) cid = U_ROBINS;
+    else if (op == OP_ULT_HUOHUO) cid = U_HUOHUO;
+    return can_cast_ult(p, s, cid);
+}
+
+static void extract_state_features_cl(
+    const __global GpuTeamParams* p,
+    const GpuSimState* s,
+    double auto_scale,
+    float* f,
+    uchar* mask
+) {
+    for (int i = 0; i < NN_STATE_DIM; i++) f[i] = 0.0f;
+    for (uchar op = 0; op < NUM_OPS; op++) {
+        mask[op] = (uchar)is_op_legal_nn(p, s, op);
+    }
+
+    double inv_scale = 1.0 / max_d(auto_scale, 1.0);
+    double inv_max_av = 1.0 / max_d(p->max_av, 1.0);
+
+    f[0] = (float)(s->total_av * inv_max_av);
+    f[1] = (float)(max_d(p->max_av - s->total_av, 0.0) * inv_max_av);
+    f[2] = (float)(s->total_damage * inv_scale);
+    for (int i = 0; i < 4; i++) {
+        f[3 + i] = (float)(s->char_damage[i] * inv_scale);
+    }
+    for (int i = 0; i < 7; i++) {
+        double av_cl = clamp_d(s->unit_av[i], 0.0, 200.0);
+        f[7 + i] = (float)(av_cl / 100.0);
+        f[14 + i] = (float)(s->unit_spd[i] / 400.0);
+        f[21 + i] = (s->unit_present[i] == 1u) ? 1.0f : ((s->unit_present[i] == 2u) ? 0.5f : 0.0f);
+    }
+    for (int i = 0; i < 4; i++) {
+        double me = max_d(p->max_energy[i], 1.0);
+        f[28 + i] = (float)(s->energy[i] / me);
+        f[32 + i] = (s->energy[i] + 1e-6 >= p->max_energy[i]) ? 1.0f : 0.0f;
+        f[36 + i] = (float)(s->pending_self_adv[i]);
+    }
+    f[40] = (float)s->sp / 5.0f;
+    f[41] = (s->sp > 0) ? 1.0f : 0.0f;
+    f[42] = (float)(s->enemy_toughness[0] / max_d(p->enemy_max_toughness, 1.0));
+    f[43] = (s->enemy_broken[0] != 0u) ? 1.0f : 0.0f;
+    uint broken_cnt = s->enemy_broken[0] + s->enemy_broken[1] + s->enemy_broken[2] + s->enemy_broken[3] + s->enemy_broken[4];
+    f[44] = (float)broken_cnt / (float)(p->enemy_count > 0u ? p->enemy_count : 1u);
+
+    if (s->pending_actor >= 0 && s->pending_actor < 4) {
+        f[45 + s->pending_actor] = 1.0f;
+    } else {
+        f[49] = 1.0f;
+    }
+    if (s->active_turn_owner >= 0 && s->active_turn_owner < 5) {
+        f[50 + s->active_turn_owner] = 1.0f;
+    }
+    if (s->pending_turn_end_owner >= 0 && s->pending_turn_end_owner < 4) {
+        f[55 + s->pending_turn_end_owner] = 1.0f;
+    }
+    f[59] = (s->turn_action_done != 0u) ? 1.0f : 0.0f;
+    f[60] = (s->is_extra_turn != 0u) ? 1.0f : 0.0f;
+    f[61] = (s->in_normal_turn_action != 0u) ? 1.0f : 0.0f;
+    f[62] = (float)s->extra_len / 4.0f;
+    f[63] = (float)s->ult_chain_depth / 4.0f;
+
+    f[64] = (float)s->ellen_charge / 6.0f;
+    f[65] = (s->ellen_charge >= 3u) ? 1.0f : 0.0f;
+    f[66] = (float)s->ellen_a4_pulls / 2.0f;
+    f[67] = (float)s->ellen_e6_stacks / 2.0f;
+    f[68] = (s->ellen_e2_cdmg != 0u) ? 1.0f : 0.0f;
+
+    f[69] = (float)s->astra_sk2_turns / 3.0f;
+    f[70] = (float)s->astra_ult_turns / 4.0f;
+    f[71] = (float)s->astra_note_turns / 3.0f;
+    f[72] = (float)s->astra_note_stacks / 10.0f;
+    f[73] = (float)(s->astra_ult_count < 8u ? s->astra_ult_count : 8u) / 8.0f;
+
+    f[74] = (s->rb_servant_alive != 0u) ? 1.0f : 0.0f;
+    f[75] = (s->rb_in_fever != 0u) ? 1.0f : 0.0f;
+    f[76] = (s->rb_entered_fever_once != 0u) ? 1.0f : 0.0f;
+    f[77] = (float)(s->hyper_value / max_d(p->rb_max_hyper, 1.0));
+    f[78] = (float)(s->e1_recorded_damage * inv_scale);
+    f[79] = (s->rb_guest_target == 0) ? 1.0f : 0.0f;
+    f[80] = (s->rb_guest_target == 1) ? 1.0f : 0.0f;
+    f[81] = (float)s->rb_guest_turns / 2.0f;
+    f[82] = (float)s->rb_rhythm_stacks / 3.0f;
+    f[83] = (s->rb_a4_used_this_turn != 0u) ? 1.0f : 0.0f;
+
+    f[84] = (float)s->hh_dp_turns / 2.0f;
+    for (int i = 0; i < 4; i++) {
+        f[85 + i] = (float)s->hh_ult_turns[i] / 2.0f;
+    }
+    f[89] = (float)s->hh_e6_turns[0] / 2.0f;
+    f[90] = (float)s->chord_turns[0] / 2.0f;
+    f[91] = (float)(s->chord_atk[0] / 3000.0);
+    f[92] = (float)s->chord_cdmg[0];
+    f[93] = (float)s->lc23066_wave_turns / 3.0f;
+    f[94] = (float)s->lc23066_hunt_turns / 3.0f;
+    f[95] = (float)s->lc23067_echo_turns / 3.0f;
+    f[96] = (float)s->lc23063_new_voice_turns / 2.0f;
+    f[97] = (float)s->lc24000_stacks / 4.0f;
+    f[98] = (float)s->lc24005_dmg_turns[0] / 3.0f;
+    f[99] = (float)s->r134_atk_turns[0] / 2.0f;
+    f[100] = (float)s->r125_rain_turns / 2.0f;
+    f[101] = (s->r127_active != 0u) ? 1.0f : 0.0f;
+    f[102] = (float)s->r114_spd_turns[0] / 2.0f;
+    f[103] = (float)s->r121_cd_stacks[0] / 2.0f;
+
+    for (int op = 0; op < NUM_OPS; op++) {
+        f[104 + op] = (mask[op] != 0u) ? 1.0f : 0.0f;
+    }
+}
+
+// Fast 4-row unrolled float4 FiLM-ResMLP forward pass (lockstep L2 broadcast on RTX 4060!)
+static void nn_forward_cl(
+    const __global float* nn_w,
+    const __global float* film,
+    const float* state_f,
+    const uchar* legal_mask,
+    float* out_val,
+    float* out_probs
+) {
+    float4 x4[64];
+    float4 h4[64];
+
+    // Pack 112 input features into 28 float4s in h4
+    for (int k = 0; k < 28; k++) {
+        h4[k] = (float4)(state_f[k * 4 + 0], state_f[k * 4 + 1], state_f[k * 4 + 2], state_f[k * 4 + 3]);
+    }
+
+    // StateEncoder fc1: 112 -> 256 + bias + film_bias0
+    const __global float4* w_sfc1 = (const __global float4*)(nn_w + S_OFF_FC1_W);
+    const __global float* b_sfc1 = nn_w + S_OFF_FC1_B;
+    for (int o = 0; o < 256; o += 4) {
+        float4 a0 = (float4)(0.0f);
+        float4 a1 = (float4)(0.0f);
+        float4 a2 = (float4)(0.0f);
+        float4 a3 = (float4)(0.0f);
+        const __global float4* r0 = w_sfc1 + (o + 0) * 28;
+        const __global float4* r1 = w_sfc1 + (o + 1) * 28;
+        const __global float4* r2 = w_sfc1 + (o + 2) * 28;
+        const __global float4* r3 = w_sfc1 + (o + 3) * 28;
+        for (int k = 0; k < 28; k++) {
+            float4 xv = h4[k];
+            a0 = fma(r0[k], xv, a0);
+            a1 = fma(r1[k], xv, a1);
+            a2 = fma(r2[k], xv, a2);
+            a3 = fma(r3[k], xv, a3);
+        }
+        float v0 = (a0.x + a0.y) + (a0.z + a0.w) + b_sfc1[o + 0] + film[o + 0];
+        float v1 = (a1.x + a1.y) + (a1.z + a1.w) + b_sfc1[o + 1] + film[o + 1];
+        float v2 = (a2.x + a2.y) + (a2.z + a2.w) + b_sfc1[o + 2] + film[o + 2];
+        float v3 = (a3.x + a3.y) + (a3.z + a3.w) + b_sfc1[o + 3] + film[o + 3];
+        x4[o >> 2] = (float4)(v0, v1, v2, v3);
+    }
+
+    // LayerNorm + SiLU on x4[64]
+    {
+        float sum = 0.0f;
+        for (int k = 0; k < 64; k++) {
+            float4 v = x4[k];
+            sum += (v.x + v.y) + (v.z + v.w);
+        }
+        float mean = sum * (1.0f / 256.0f);
+        float var = 0.0f;
+        for (int k = 0; k < 64; k++) {
+            float4 d = x4[k] - mean;
+            var += dot(d, d);
+        }
+        float inv_std = rsqrt(var * (1.0f / 256.0f) + NN_LN_EPS);
+        const __global float4* ln_g = (const __global float4*)(nn_w + S_OFF_LN1_G);
+        const __global float4* ln_b = (const __global float4*)(nn_w + S_OFF_LN1_B);
+        for (int k = 0; k < 64; k++) {
+            float4 v = (x4[k] - mean) * inv_std * ln_g[k] + ln_b[k];
+            x4[k] = (float4)(nn_silu(v.x), nn_silu(v.y), nn_silu(v.z), nn_silu(v.w));
+        }
+    }
+
+    // 3 FiLM-ResBlocks (256 -> 256 -> 256)
+    for (int blk = 0; blk < NN_BLOCKS; blk++) {
+        int base = S_OFF_BLOCKS + blk * BLK_STRIDE;
+        const __global float4* w1 = (const __global float4*)(nn_w + base + BLK_FC1_W);
+        const __global float* b1 = nn_w + base + BLK_FC1_B;
+        for (int o = 0; o < 256; o += 4) {
+            float4 a0 = (float4)(0.0f);
+            float4 a1 = (float4)(0.0f);
+            float4 a2 = (float4)(0.0f);
+            float4 a3 = (float4)(0.0f);
+            const __global float4* r0 = w1 + (o + 0) * 64;
+            const __global float4* r1 = w1 + (o + 1) * 64;
+            const __global float4* r2 = w1 + (o + 2) * 64;
+            const __global float4* r3 = w1 + (o + 3) * 64;
+            for (int k = 0; k < 64; k++) {
+                float4 xv = x4[k];
+                a0 = fma(r0[k], xv, a0);
+                a1 = fma(r1[k], xv, a1);
+                a2 = fma(r2[k], xv, a2);
+                a3 = fma(r3[k], xv, a3);
+            }
+            float v0 = (a0.x + a0.y) + (a0.z + a0.w) + b1[o + 0];
+            float v1 = (a1.x + a1.y) + (a1.z + a1.w) + b1[o + 1];
+            float v2 = (a2.x + a2.y) + (a2.z + a2.w) + b1[o + 2];
+            float v3 = (a3.x + a3.y) + (a3.z + a3.w) + b1[o + 3];
+            h4[o >> 2] = (float4)(v0, v1, v2, v3);
+        }
+
+        // LayerNorm + FiLM + SiLU on h4[64]
+        float sum = 0.0f;
+        for (int k = 0; k < 64; k++) {
+            float4 v = h4[k];
+            sum += (v.x + v.y) + (v.z + v.w);
+        }
+        float mean = sum * (1.0f / 256.0f);
+        float var = 0.0f;
+        for (int k = 0; k < 64; k++) {
+            float4 d = h4[k] - mean;
+            var += dot(d, d);
+        }
+        float inv_std = rsqrt(var * (1.0f / 256.0f) + NN_LN_EPS);
+        const __global float4* ln_g = (const __global float4*)(nn_w + base + BLK_LN1_G);
+        const __global float4* ln_b = (const __global float4*)(nn_w + base + BLK_LN1_B);
+        const __global float4* fg = (const __global float4*)(film + (1 + 2 * blk) * NN_H);
+        const __global float4* fb = (const __global float4*)(film + (2 + 2 * blk) * NN_H);
+        for (int k = 0; k < 64; k++) {
+            float4 v = (h4[k] - mean) * inv_std * ln_g[k] + ln_b[k];
+            v = v * (1.0f + fg[k]) + fb[k];
+            h4[k] = (float4)(nn_silu(v.x), nn_silu(v.y), nn_silu(v.z), nn_silu(v.w));
+        }
+
+        // fc2 + residual add into x4[64]
+        const __global float4* w2 = (const __global float4*)(nn_w + base + BLK_FC2_W);
+        const __global float* b2 = nn_w + base + BLK_FC2_B;
+        for (int o = 0; o < 256; o += 4) {
+            float4 a0 = (float4)(0.0f);
+            float4 a1 = (float4)(0.0f);
+            float4 a2 = (float4)(0.0f);
+            float4 a3 = (float4)(0.0f);
+            const __global float4* r0 = w2 + (o + 0) * 64;
+            const __global float4* r1 = w2 + (o + 1) * 64;
+            const __global float4* r2 = w2 + (o + 2) * 64;
+            const __global float4* r3 = w2 + (o + 3) * 64;
+            for (int k = 0; k < 64; k++) {
+                float4 hv = h4[k];
+                a0 = fma(r0[k], hv, a0);
+                a1 = fma(r1[k], hv, a1);
+                a2 = fma(r2[k], hv, a2);
+                a3 = fma(r3[k], hv, a3);
+            }
+            float v0 = (a0.x + a0.y) + (a0.z + a0.w) + b2[o + 0];
+            float v1 = (a1.x + a1.y) + (a1.z + a1.w) + b2[o + 1];
+            float v2 = (a2.x + a2.y) + (a2.z + a2.w) + b2[o + 2];
+            float v3 = (a3.x + a3.y) + (a3.z + a3.w) + b2[o + 3];
+            x4[o >> 2] += (float4)(v0, v1, v2, v3);
+        }
+    }
+
+    // Value Head: 256 -> 128 (SiLU) -> 1
+    {
+        const __global float4* vw1 = (const __global float4*)(nn_w + S_OFF_VAL_FC1_W);
+        const __global float* vb1 = nn_w + S_OFF_VAL_FC1_B;
+        const __global float4* vw2 = (const __global float4*)(nn_w + S_OFF_VAL_FC2_W);
+        float4 vacc = (float4)(0.0f);
+        for (int o = 0; o < 128; o += 4) {
+            float4 a0 = (float4)(0.0f);
+            float4 a1 = (float4)(0.0f);
+            float4 a2 = (float4)(0.0f);
+            float4 a3 = (float4)(0.0f);
+            const __global float4* r0 = vw1 + (o + 0) * 64;
+            const __global float4* r1 = vw1 + (o + 1) * 64;
+            const __global float4* r2 = vw1 + (o + 2) * 64;
+            const __global float4* r3 = vw1 + (o + 3) * 64;
+            for (int k = 0; k < 64; k++) {
+                float4 xv = x4[k];
+                a0 = fma(r0[k], xv, a0);
+                a1 = fma(r1[k], xv, a1);
+                a2 = fma(r2[k], xv, a2);
+                a3 = fma(r3[k], xv, a3);
+            }
+            float4 vh = (float4)(
+                nn_silu((a0.x + a0.y) + (a0.z + a0.w) + vb1[o + 0]),
+                nn_silu((a1.x + a1.y) + (a1.z + a1.w) + vb1[o + 1]),
+                nn_silu((a2.x + a2.y) + (a2.z + a2.w) + vb1[o + 2]),
+                nn_silu((a3.x + a3.y) + (a3.z + a3.w) + vb1[o + 3])
+            );
+            vacc = fma(vw2[o >> 2], vh, vacc);
+        }
+        *out_val = (vacc.x + vacc.y) + (vacc.z + vacc.w) + nn_w[S_OFF_VAL_FC2_B];
+    }
+
+    // Policy Head: 256 -> 128 (SiLU) -> 8 (masked softmax)
+    {
+        const __global float4* pw1 = (const __global float4*)(nn_w + S_OFF_POL_FC1_W);
+        const __global float* pb1 = nn_w + S_OFF_POL_FC1_B;
+        for (int o = 0; o < 128; o += 4) {
+            float4 a0 = (float4)(0.0f);
+            float4 a1 = (float4)(0.0f);
+            float4 a2 = (float4)(0.0f);
+            float4 a3 = (float4)(0.0f);
+            const __global float4* r0 = pw1 + (o + 0) * 64;
+            const __global float4* r1 = pw1 + (o + 1) * 64;
+            const __global float4* r2 = pw1 + (o + 2) * 64;
+            const __global float4* r3 = pw1 + (o + 3) * 64;
+            for (int k = 0; k < 64; k++) {
+                float4 xv = x4[k];
+                a0 = fma(r0[k], xv, a0);
+                a1 = fma(r1[k], xv, a1);
+                a2 = fma(r2[k], xv, a2);
+                a3 = fma(r3[k], xv, a3);
+            }
+            h4[o >> 2] = (float4)(
+                nn_silu((a0.x + a0.y) + (a0.z + a0.w) + pb1[o + 0]),
+                nn_silu((a1.x + a1.y) + (a1.z + a1.w) + pb1[o + 1]),
+                nn_silu((a2.x + a2.y) + (a2.z + a2.w) + pb1[o + 2]),
+                nn_silu((a3.x + a3.y) + (a3.z + a3.w) + pb1[o + 3])
+            );
+        }
+
+        const __global float4* pw2 = (const __global float4*)(nn_w + S_OFF_POL_FC2_W);
+        const __global float* pb2 = nn_w + S_OFF_POL_FC2_B;
+        float logits[NUM_OPS];
+        float max_l = -1e30f;
+        int legal_cnt = 0;
+        for (int op = 0; op < NUM_OPS; op++) {
+            float4 acc = (float4)(0.0f);
+            const __global float4* row = pw2 + op * 32;
+            for (int k = 0; k < 32; k++) {
+                acc = fma(row[k], h4[k], acc);
+            }
+            float l = (acc.x + acc.y) + (acc.z + acc.w) + pb2[op];
+            logits[op] = l;
+            if (legal_mask[op] != 0u) {
+                legal_cnt += 1;
+                if (l > max_l) max_l = l;
+            }
+        }
+        if (legal_cnt > 0) {
+            float sum_e = 0.0f;
+            for (int op = 0; op < NUM_OPS; op++) {
+                if (legal_mask[op] != 0u) {
+                    float e = exp(logits[op] - max_l);
+                    out_probs[op] = e;
+                    sum_e += e;
+                } else {
+                    out_probs[op] = 0.0f;
+                }
+            }
+            float inv_s = 1.0f / (sum_e > 1e-12f ? sum_e : 1e-12f);
+            for (int op = 0; op < NUM_OPS; op++) {
+                out_probs[op] *= inv_s;
+            }
+        } else {
+            for (int op = 0; op < NUM_OPS; op++) out_probs[op] = 0.0f;
+        }
+    }
+}
+
+// Relaxed-legality beam expansion kernel (simulation only, zero MLP register pressure!)
+__kernel void expand_beam_nn_sim(
+    __global const GpuTeamParams* params,
+    __global const GpuSimState* parents,
+    __global GpuSimState* children,
+    __global GpuEvalMeta* metas,
+    const uint num_parents
+) {
+    uint gid = get_global_id(0);
+    uint total = num_parents * NUM_OPS;
+    if (gid >= total) return;
+
+    uint p_idx = gid / NUM_OPS;
+    uchar op = (uchar)(gid % NUM_OPS);
+
+    GpuSimState s = parents[p_idx];
+    GpuEvalMeta m;
+    m.valid = 0;
+    m.finished = 0;
+    m.score = -1e30;
+    m.total_damage = 0.0;
+    m.total_av = s.total_av;
+    m.dedup_hash = 0;
+
+    if (is_op_legal_nn(params, &s, op)) {
+        if (apply_gpu_op(params, &s, op)) {
+            if (s.finished != 0) {
+                finish_pending_turn_end(params, &s);
+            }
+            m.valid = 1;
+            m.finished = s.finished;
+            m.total_damage = s.total_damage;
+            m.total_av = s.total_av;
+            // Fallback heuristic stored in m.score; non-finished states get NN Value scored right after!
+            m.score = heuristic_value(params, &s);
+            m.dedup_hash = compute_dedup_hash(&s);
+            children[gid] = s;
+        }
+    }
+    metas[gid] = m;
+}
+
+// Lockstep batched FiLM-ResMLP evaluation kernel over an indexed subset of states
+__kernel void nn_eval_states(
+    __global const GpuTeamParams* params,
+    __global const float* nn_w,
+    __global const float* team_film,
+    __global const GpuSimState* states,
+    __global const uint* state_indices,
+    const double auto_scale,
+    __global float* out_vals,
+    __global float* out_probs,
+    const uint count
+) {
+    uint gid = get_global_id(0);
+    if (gid >= count) return;
+
+    uint idx = state_indices[gid];
+    GpuSimState s = states[idx];
+    if (s.finished != 0u) {
+        out_vals[gid] = 0.0f;
+        for (int op = 0; op < NUM_OPS; op++) out_probs[gid * NUM_OPS + op] = 0.0f;
+        return;
+    }
+
+    float feat[NN_STATE_DIM];
+    uchar mask[NUM_OPS];
+    extract_state_features_cl(params, &s, auto_scale, feat, mask);
+
+    float val = 0.0f;
+    float probs[NUM_OPS];
+    nn_forward_cl(nn_w, team_film, feat, mask, &val, probs);
+
+    out_vals[gid] = val;
+    for (int op = 0; op < NUM_OPS; op++) {
+        out_probs[gid * NUM_OPS + op] = probs[op];
+    }
+}
+
+// Initialize N parallel NN-policy rollouts directly in VRAM
+__kernel void nn_rollout_init(
+    __global const GpuSimState* init_state,
+    const ulong base_seed,
+    const uint seed_len,
+    __global GpuSimState* states,
+    __global ulong* rng_states,
+    __global uint* split_steps,
+    __global uint* win_lens,
+    __global uint* seed_cursors,
+    __global uint* out_lens,
+    __global double* out_dmg,
+    __global uint* identity_idx,
+    const uint count
+) {
+    uint gid = get_global_id(0);
+    if (gid >= count) return;
+
+    states[gid] = init_state[0];
+    ulong r = base_seed ^ ((ulong)(gid + 1u) * 0x9E3779B97F4A7C15UL);
+    r ^= r >> 12; r ^= r << 25; r ^= r >> 27;
+    rng_states[gid] = r;
+
+    uint eff_len = (seed_len > 2u) ? seed_len : 2u;
+    uint mode = gid & 3u;
+    if (gid == 0u || seed_len == 0u) {
+        split_steps[gid] = 0u;
+        win_lens[gid] = 9999u;
+    } else if (mode == 1u) {
+        // Local 1..5 op NN-guided window mutation + rejoin seed
+        split_steps[gid] = (uint)((r >> 16) % (ulong)eff_len);
+        win_lens[gid] = 1u + (uint)((r >> 8) % 5u);
+    } else if (mode == 2u) {
+        // Follow seed prefix then NN-policy suffix rollout
+        split_steps[gid] = (uint)((r >> 16) % (ulong)eff_len);
+        win_lens[gid] = 9999u;
+    } else {
+        // Pure NN-policy rollout from step 0
+        split_steps[gid] = 0u;
+        win_lens[gid] = 9999u;
+    }
+    seed_cursors[gid] = 0u;
+    out_lens[gid] = 0u;
+    out_dmg[gid] = 0.0;
+    identity_idx[gid] = gid;
+}
+
+// Single lockstep policy sampling + sim step across all N rollouts (zero host sync!)
+__kernel void nn_rollout_step_apply(
+    __global const GpuTeamParams* params,
+    __global GpuSimState* states,
+    __global const float* probs_buf,
+    __global ulong* rng_states,
+    __global const uchar* seed_ops,
+    const uint seed_len,
+    __global const uint* split_steps,
+    __global const uint* win_lens,
+    __global uint* seed_cursors,
+    __global uchar* out_ops,
+    __global uint* out_lens,
+    __global double* out_dmg,
+    const uint step_idx,
+    const uint count
+) {
+    uint gid = get_global_id(0);
+    if (gid >= count) return;
+
+    GpuSimState s = states[gid];
+    if (s.finished != 0u || step_idx >= 256u) {
+        out_dmg[gid] = s.total_damage;
+        return;
+    }
+
+    ulong r = rng_states[gid];
+    uint split = split_steps[gid];
+    uint wlen = win_lens[gid];
+    uint si = seed_cursors[gid];
+    uint mode = gid & 3u;
+
+    uchar chosen = OP_STEP;
+    int picked = 0;
+
+    int in_window = (step_idx >= split && step_idx < split + wlen) ? 1 : 0;
+    if (seed_len > 0u && (mode == 1u || mode == 2u) && !in_window && si < seed_len) {
+        uchar cand = seed_ops[si++];
+        if (is_op_legal_nn(params, &s, cand)) {
+            chosen = cand;
+            picked = 1;
+        }
+    } else if (seed_len > 0u && (mode == 1u || mode == 2u) && in_window && si < seed_len) {
+        si++;
+    }
+    seed_cursors[gid] = si;
+
+    if (!picked) {
+        const __global float* p = probs_buf + gid * NUM_OPS;
+        if (gid == 0u) {
+            // Thread 0: strictly greedy argmax of NN policy
+            float best_p = -1.0f;
+            for (uchar op = 0; op < NUM_OPS; op++) {
+                if (is_op_legal_nn(params, &s, op) && p[op] > best_p) {
+                    best_p = p[op];
+                    chosen = op;
+                    picked = 1;
+                }
+            }
+        } else {
+            // Multi-temperature power-scaling sampling (p_i^(1/T)) + small uniform exploration
+            float inv_t = 1.0f;
+            uint t_bucket = (gid >> 2) & 7u;
+            if (t_bucket == 0u) inv_t = 4.0f;       // T = 0.25 (sharp)
+            else if (t_bucket == 1u) inv_t = 2.5f;  // T = 0.40
+            else if (t_bucket == 2u) inv_t = 1.8f;  // T = 0.56
+            else if (t_bucket == 3u) inv_t = 1.3f;  // T = 0.77
+            else if (t_bucket == 4u) inv_t = 1.0f;  // T = 1.00
+            else if (t_bucket == 5u) inv_t = 0.75f; // T = 1.33
+            else if (t_bucket == 6u) inv_t = 0.55f; // T = 1.82
+            else inv_t = 0.40f;                     // T = 2.50 (broad explore)
+
+            float eps = (mode == 3u) ? 0.08f : 0.015f;
+            float weights[NUM_OPS];
+            float wsum = 0.0f;
+            uint lcnt = 0u;
+            for (uchar op = 0; op < NUM_OPS; op++) {
+                if (is_op_legal_nn(params, &s, op)) {
+                    float pr = p[op] > 1e-7f ? p[op] : 1e-7f;
+                    float w = pow(pr, inv_t);
+                    weights[op] = w;
+                    wsum += w;
+                    lcnt += 1u;
+                } else {
+                    weights[op] = 0.0f;
+                }
+            }
+            if (lcnt > 0u) {
+                r ^= r >> 12; r ^= r << 25; r ^= r >> 27;
+                ulong rv = r * 0x2545F4914F6CDD1DUL;
+                float u = (float)(rv >> 40) * (1.0f / 16777216.0f);
+                if (wsum > 1e-12f) {
+                    float inv_wsum = 1.0f / wsum;
+                    float uni = 1.0f / (float)lcnt;
+                    float cdf = 0.0f;
+                    for (uchar op = 0; op < NUM_OPS; op++) {
+                        if (weights[op] > 0.0f) {
+                            float q = (1.0f - eps) * (weights[op] * inv_wsum) + eps * uni;
+                            cdf += q;
+                            chosen = op;
+                            picked = 1;
+                            if (u <= cdf) break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    rng_states[gid] = r;
+    if (!apply_gpu_op(params, &s, chosen)) {
+        if (!apply_gpu_op(params, &s, OP_STEP)) {
+            s.finished = 1u;
+        } else {
+            chosen = OP_STEP;
+        }
+    }
+    if (s.finished != 0u) {
+        finish_pending_turn_end(params, &s);
+    }
+    out_ops[gid * 256u + step_idx] = chosen;
+    out_lens[gid] = step_idx + 1u;
+    out_dmg[gid] = s.total_damage;
+    states[gid] = s;
+}

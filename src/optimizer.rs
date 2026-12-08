@@ -116,6 +116,9 @@ pub struct OptimizerOptions {
     /// under this directory using the exact normalized `{N}-cost-*.json` filename.
     #[serde(default)]
     pub save_rotation_dir: Option<std::path::PathBuf>,
+    /// Optional `.hsrnn` neural network weights path for NN-guided GPU rotation search.
+    #[serde(default)]
+    pub nn_model_path: Option<std::path::PathBuf>,
 }
 
 impl Default for OptimizerOptions {
@@ -130,6 +133,7 @@ impl Default for OptimizerOptions {
             use_gpu: false,
             gpu_rollouts: 8192,
             save_rotation_dir: None,
+            nn_model_path: None,
         }
     }
 }
@@ -3272,6 +3276,50 @@ pub fn run_full_optimization_with_options(
                     refined_sim = Some(rsim);
                 }
             }
+            if let Some(ref nn_path) = opts.nn_model_path {
+                if let Ok(model) = crate::nn::NnModel::load(nn_path) {
+                    if let Ok(gpu_w) = eng.upload_nn_weights(model) {
+                        let nn_cfg = crate::gpu::NnSearchConfig::default();
+                        if let Ok((ndmg, nops, nsim, nst)) = eng.nn_beam_search_combat(
+                            &fast_gd,
+                            &final_fast_fsr,
+                            &final_cfg,
+                            &gpu_w,
+                            wide_w,
+                            nn_cfg,
+                        ) {
+                            println!(
+                                "  [GPU NN-Beam-{}] {:.1} -> {:.1} ({:.1} ms)",
+                                wide_w, refined_beam_dmg, ndmg, nst.elapsed_ms
+                            );
+                            if ndmg > refined_beam_dmg {
+                                refined_beam_dmg = ndmg;
+                                refined_ops = nops;
+                                refined_sim = Some(nsim);
+                            }
+                        }
+                        if let Ok((nrdmg, nrops, nrsim, nrms)) = eng.nn_policy_rollout(
+                            &fast_gd,
+                            &final_fast_fsr,
+                            &final_cfg,
+                            &gpu_w,
+                            &refined_ops,
+                            opts.gpu_rollouts,
+                            20261208,
+                        ) {
+                            println!(
+                                "  [GPU NN-Policy-Rollout x{}] {:.1} -> {:.1} ({:.1} ms)",
+                                opts.gpu_rollouts, refined_beam_dmg, nrdmg, nrms
+                            );
+                            if nrdmg > refined_beam_dmg {
+                                refined_beam_dmg = nrdmg;
+                                refined_ops = nrops;
+                                refined_sim = Some(nrsim);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3456,4 +3504,121 @@ pub fn run_full_optimization_with_options(
     }
 
     summary
+}
+
+/// Generate diverse strictly-legal perturbed team configs (varying eidolons, LCs, relics/speeds,
+/// QPQ modes, and 1–5 target counts) for cross-loadout NN training generalization.
+pub fn generate_synthetic_configs(
+    gd: &GameData,
+    base_freesr: &FreesrRoot,
+    count: usize,
+    seed: u64,
+) -> Vec<(String, FreesrRoot, SimConfig)> {
+    let mut rng = crate::types::SimpleRng::new(seed ^ 0xA5A5_1514_1515_1512);
+    let mut out = Vec::with_capacity(count);
+    let stripped = strip_freesr_to_team(base_freesr);
+    let base_lo = baseline_loadout();
+
+    let ellen_ranks = [0u32, 1, 2, 2, 4, 6, 6];
+    let astra_ranks = [0u32, 1, 1, 2, 2, 6];
+    let robins_ranks = [0u32, 1, 1, 2, 2, 4];
+    let hh_ranks = [0u32, 1, 1, 6];
+
+    let ellen_lcs: &[(&str, u32)] = &[("23066", 1), ("24000", 5)];
+    let astra_lcs: &[(&str, u32)] = &[("21018", 5), ("23067", 1), ("21004", 5), ("21036", 5)];
+    let robins_lcs: &[(&str, u32)] = &[
+        ("24005", 5),
+        ("23063", 1),
+        ("21054", 5),
+        ("20021", 5),
+        ("20022", 5),
+    ];
+    let hh_lcs: &[(&str, u32)] = &[
+        ("21021", 5),
+        ("21007", 5),
+        ("21055", 5),
+        ("20015", 5),
+        ("21000", 5),
+    ];
+
+    let ellen_outer = [134u32, 134, 110, 108];
+    let ellen_planar = [318u32, 301, 311];
+    let astra_outer = [110u32, 110, 114];
+    let astra_planar = [308u32, 317, 323];
+    let rb_outer = [127u32, 127, 110];
+    let rb_planar = [323u32, 308, 317];
+    let hh_outer = [125u32, 110, 114];
+    let hh_planar = [317u32, 308, 323];
+    let enemy_counts = [1usize, 1, 1, 1, 1, 2, 3, 3, 5];
+
+    for idx in 0..count {
+        let mut team = base_lo.clone();
+
+        let (elc, er) = ellen_lcs[rng.gen_range(ellen_lcs.len())];
+        team.ellen.lightcone_id = elc.to_string();
+        team.ellen.lightcone_rank = er;
+        let eo = ellen_outer[rng.gen_range(ellen_outer.len())];
+        team.ellen.outer_set_a = eo;
+        team.ellen.outer_set_b = eo;
+        team.ellen.planar_set = ellen_planar[rng.gen_range(ellen_planar.len())];
+        team.ellen.boots_main = if rng.gen_range(3) == 0 { 4 } else { 2 };
+        team.ellen.rope_main = if rng.gen_range(3) == 0 { 2 } else { 4 };
+        team.ellen.spd_rolls = (rng.gen_range(5) as u32) * 4;
+        team.ellen.stat_bias = rng.gen_range(3) as u8;
+
+        let (alc, ar) = astra_lcs[rng.gen_range(astra_lcs.len())];
+        team.astra.lightcone_id = alc.to_string();
+        team.astra.lightcone_rank = ar;
+        let ao = astra_outer[rng.gen_range(astra_outer.len())];
+        team.astra.outer_set_a = ao;
+        team.astra.outer_set_b = ao;
+        team.astra.planar_set = astra_planar[rng.gen_range(astra_planar.len())];
+        team.astra.boots_main = 4;
+        team.astra.rope_main = 2;
+        team.astra.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+
+        let (rlc, rr) = robins_lcs[rng.gen_range(robins_lcs.len())];
+        team.robins.lightcone_id = rlc.to_string();
+        team.robins.lightcone_rank = rr;
+        let ro = rb_outer[rng.gen_range(rb_outer.len())];
+        team.robins.outer_set_a = ro;
+        team.robins.outer_set_b = ro;
+        team.robins.planar_set = rb_planar[rng.gen_range(rb_planar.len())];
+        team.robins.boots_main = 4;
+        team.robins.rope_main = 2;
+        team.robins.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+
+        let (hlc, hr) = hh_lcs[rng.gen_range(hh_lcs.len())];
+        team.huohuo.lightcone_id = hlc.to_string();
+        team.huohuo.lightcone_rank = hr;
+        let ho = hh_outer[rng.gen_range(hh_outer.len())];
+        team.huohuo.outer_set_a = ho;
+        team.huohuo.outer_set_b = ho;
+        team.huohuo.planar_set = hh_planar[rng.gen_range(hh_planar.len())];
+        team.huohuo.boots_main = 4;
+        team.huohuo.rope_main = 2;
+        team.huohuo.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+
+        team.qpq_preset = rng.gen_range(4) as u8;
+
+        let mut fsr = apply_loadout_to_freesr(gd, &stripped, &team);
+        let r_e = ellen_ranks[rng.gen_range(ellen_ranks.len())];
+        let r_a = astra_ranks[rng.gen_range(astra_ranks.len())];
+        let r_r = robins_ranks[rng.gen_range(robins_ranks.len())];
+        let r_h = hh_ranks[rng.gen_range(hh_ranks.len())];
+        for (cid, rk) in [(ID_ELLEN, r_e), (ID_ASTRA, r_a), (ID_ROBINS, r_r), (ID_HUOHUO, r_h)] {
+            if let Some(av) = fsr.avatars.get_mut(cid) {
+                av.data.get_or_insert_with(Default::default).rank = Some(rk);
+            }
+        }
+
+        let mut cfg = config_from_team(&SimConfig::default(), &team);
+        cfg.enemy_count = enemy_counts[rng.gen_range(enemy_counts.len())];
+        let name = format!(
+            "synth_{:03}_E{}{}{}{}_{}_{}_{}_{}_{}T",
+            idx, r_e, r_a, r_r, r_h, elc, alc, rlc, hlc, cfg.enemy_count
+        );
+        out.push((name, fsr, cfg));
+    }
+    out
 }
