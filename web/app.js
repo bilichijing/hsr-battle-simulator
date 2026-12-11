@@ -84,6 +84,7 @@ function buildConfigFromUI() {
 
   return {
     max_av: Math.max(50, Number($("cfgMaxAv").value) || 300),
+    enemy_preset: $("cfgEnemyPreset") ? $("cfgEnemyPreset").value : "BlackTideArcher4032050",
     enemy_count: Number($("cfgEnemyCount").value) || 1,
     enemy_level: Math.max(1, Number($("cfgEnemyLevel").value) || 95),
     enemy_toughness: Math.max(0, Number($("cfgToughness").value) || 0),
@@ -155,12 +156,17 @@ function renderKpis(report) {
   const e0 = report.enemies && report.enemies[0];
   if (e0) {
     const brokenCnt = report.enemies.filter((e) => e.is_broken).length;
+    const statusExtras = [];
+    if (e0.frozen_by) statusExtras.push("冻结");
+    if (e0.entanglement_by) statusExtras.push(`纠缠${e0.entanglement_by[1]}层`);
+    if (e0.atk_down_turns > 0) statusExtras.push(`降攻${e0.atk_down_turns}T`);
+    const extraStr = statusExtras.length ? ` · ${statusExtras.join("/")}` : "";
     $("kpiDummyStatus").textContent =
       e0.max_toughness <= 0
-        ? "常驻击破"
+        ? `${e0.name} · 常驻击破`
         : brokenCnt > 0
-        ? `已击破 (${brokenCnt}/${report.enemies.length})`
-        : `韧性 ${Math.round(e0.current_toughness)}/${Math.round(e0.max_toughness)}`;
+        ? `${e0.name} · 已击破(${brokenCnt}/${report.enemies.length})${extraStr}`
+        : `${e0.name} · 韧${Math.round(e0.current_toughness)}/${Math.round(e0.max_toughness)}${extraStr}`;
   }
   $("kpiSpStatus").textContent = `SP: ${report.sp} / 5 ｜ 共 ${report.logs.length} 条战斗事件`;
 
@@ -209,6 +215,16 @@ function renderShareAndCards(report) {
         <span>能量 ${c.energy.toFixed(1)} / ${c.max_energy.toFixed(0)}</span>
         <span>${c.ult_ready ? "🌟 终结技就绪" : `${c.active_buffs.length} 个增益`}</span>
       </div>
+      ${
+        c.max_hp > 0
+          ? `<div class="energy-label" style="margin-top:3px;font-size:11px;color:var(--muted)">
+              <span>HP ${Math.round(c.current_hp)}/${Math.round(c.max_hp)}${
+                c.erosion_hp > 0.5 ? ` · <span style="color:#ff7b9c">侵蚀 ${Math.round(c.erosion_hp)}</span>` : ""
+              }</span>
+              <span>${c.has_huanxin ? '<span style="color:var(--gold);font-weight:700">✨ 焕新+50%</span>' : ""}</span>
+            </div>`
+          : ""
+      }
     `;
     card.addEventListener("click", () => switchTab("panels"));
     cards.appendChild(card);
@@ -226,9 +242,11 @@ function renderTimeline(report) {
     { id: "1217", label: "藿藿", color: CHAR_COLORS["1217"] },
     { id: "__sharkboo__", label: "鲨牙布", color: CHAR_COLORS["__sharkboo__"] },
     { id: "__robins_servant__", label: "晴空乐手 / 倒计时", color: CHAR_COLORS["__robins_servant__"] },
+    { id: "__enemy__", label: "敌方行动", color: "#ff5c7c" },
   ];
 
-  const laneIdx = (actorId) => {
+  const laneIdx = (actorId, actionKind) => {
+    if (actionKind === "enemy" || (actorId && (actorId.startsWith("enemy_") || actorId.startsWith("dummy_")))) return 6;
     if (actorId === "__robins_countdown__") return 5;
     const i = lanes.findIndex((l) => l.id === actorId);
     return i >= 0 ? i : 5;
@@ -250,7 +268,8 @@ function renderTimeline(report) {
       l.action_kind === "ultra" ||
       l.action_kind === "skill" ||
       l.action_kind === "countdown" ||
-      l.action_kind === "technique"
+      l.action_kind === "technique" ||
+      l.action_kind === "enemy"
   );
 
   // Offset overlapping events at the same AV on the same lane slightly in Y
@@ -281,7 +300,7 @@ function renderTimeline(report) {
   // Event markers
   const maxHitDmg = Math.max(1, ...interesting.map((l) => l.total_damage));
   for (const log of interesting) {
-    const li = laneIdx(log.actor_id);
+    const li = laneIdx(log.actor_id, log.action_kind);
     const key = `${li}_${Math.round(log.av * 2)}`;
     const dup = laneAvCounts.get(key) || 0;
     laneAvCounts.set(key, dup + 1);
@@ -292,7 +311,9 @@ function renderTimeline(report) {
 
     const isUltOrChain = log.action_kind === "ultra" || log.action_kind === "chain";
     const fill =
-      log.actor_id === "__robins_countdown__"
+      log.action_kind === "enemy"
+        ? "#ff5c7c"
+        : log.actor_id === "__robins_countdown__"
         ? "#ff6b81"
         : isUltOrChain
         ? "#f4c45a"
@@ -353,7 +374,7 @@ function actionTagHtml(kind) {
     talent: ["天赋", "tag-basic"],
     lightcone: ["光锥", "tag-basic"],
     passive: ["被动", "tag-basic"],
-    enemy: ["木桩", "tag-countdown"],
+    enemy: ["敌方", "tag-countdown"],
   };
   const [label, cls] = map[kind] || [kind, "tag-basic"];
   return `<span class="tag ${cls}">${escHtml(label)}</span>`;
@@ -365,7 +386,11 @@ function renderLogTable(report, tbody, applyFilters) {
   const dmgOnly = applyFilters ? $("logDmgOnly").checked : false;
 
   const logs = report.logs.filter((l) => {
-    if (filterActor !== "all" && l.actor_id !== filterActor) return false;
+    if (filterActor === "__enemy__") {
+      if (l.action_kind !== "enemy") return false;
+    } else if (filterActor !== "all" && l.actor_id !== filterActor) {
+      return false;
+    }
     if (dmgOnly && l.total_damage <= 0) return false;
     return true;
   });
@@ -377,7 +402,7 @@ function renderLogTable(report, tbody, applyFilters) {
       tr.className = "clickable";
       tr.addEventListener("click", () => openBreakdownModal(l));
     }
-    const color = CHAR_COLORS[l.actor_id] || "#e8eefc";
+    const color = l.action_kind === "enemy" ? "#ff5c7c" : CHAR_COLORS[l.actor_id] || "#e8eefc";
     const energyStr =
       l.energy_max > 0 ? `${l.energy_after.toFixed(1)}/${l.energy_max.toFixed(0)}` : "-";
     tr.innerHTML = `
@@ -424,14 +449,15 @@ function openBreakdownModal(log) {
           <div class="zone-box"><div class="zl">真伤倍率</div><div class="zv">${fmtPct(bd.skill_multiplier, 1)}</div><div class="zs">${escHtml(bd.note)}</div></div>
           <div class="zone-box"><div class="zl">最终真实伤害</div><div class="zv" style="color:var(--gold)">${fmtInt(bd.final_damage)}</div><div class="zs">归属：${escHtml(h.source_name)}</div></div>
         `;
-      } else if (bd.damage_type === "Break") {
+      } else if (bd.damage_type === "Break" || bd.damage_type === "Dot") {
         zonesHtml = `
           <div class="zone-box"><div class="zl">击破基础区</div><div class="zv">${fmtInt(bd.base_value)}</div><div class="zs">${escHtml(bd.base_stat_label)} × ${bd.skill_multiplier.toFixed(2)}</div></div>
           <div class="zone-box"><div class="zl">击破特攻区</div><div class="zv">×${bd.break_effect_zone.toFixed(3)}</div><div class="zs">BE ${fmtPct(bd.break_effect_zone - 1, 1)}</div></div>
           <div class="zone-box"><div class="zl">易伤区</div><div class="zv">×${bd.vuln_zone.toFixed(3)}</div><div class="zs">+${fmtPct(bd.vuln_total, 1)}</div></div>
+          <div class="zone-box"><div class="zl">减伤区</div><div class="zv">×${bd.reduction_zone.toFixed(2)}</div><div class="zs">${bd.reduction_zone >= 0.99 ? "已击破 1.0" : "未击破 0.9"}</div></div>
           <div class="zone-box"><div class="zl">防御区</div><div class="zv">×${bd.def_zone.toFixed(4)}</div><div class="zs">无视${fmtPct(bd.def_ignore, 1)} / 减防${fmtPct(bd.def_reduce, 1)}</div></div>
           <div class="zone-box"><div class="zl">抗性区</div><div class="zv">×${bd.res_zone.toFixed(3)}</div><div class="zs">抗性${fmtPct(bd.res_base, 0)} - 穿透${fmtPct(bd.res_pen, 1)}</div></div>
-          <div class="zone-box"><div class="zl">最终击破伤害</div><div class="zv" style="color:var(--gold)">${fmtInt(bd.final_damage)}</div><div class="zs">击破态减伤区 1.00</div></div>
+          <div class="zone-box"><div class="zl">最终伤害</div><div class="zv" style="color:var(--gold)">${fmtInt(bd.final_damage)}</div><div class="zs">${escHtml(bd.note)}</div></div>
         `;
       } else {
         const effDef = Math.min(1, bd.def_ignore + bd.def_reduce);
@@ -565,7 +591,7 @@ function renderInteractive(report) {
   activeQueue.forEach((q, idx) => {
     const div = document.createElement("div");
     div.className = "queue-item" + (idx === 0 ? " first" : "");
-    const color = CHAR_COLORS[q.unit_id] || "#e8eefc";
+    const color = q.kind === "Enemy" ? "#ff5c7c" : CHAR_COLORS[q.unit_id] || "#e8eefc";
     div.innerHTML = `
       <div>
         <span style="color:${color};font-weight:700">${escHtml(q.name)}</span>
@@ -884,6 +910,21 @@ function bindEvents() {
       dropzone.classList.remove("dragover");
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) importFreesrFile(f);
+    });
+  }
+
+  if ($("cfgEnemyPreset")) {
+    $("cfgEnemyPreset").addEventListener("change", () => {
+      const preset = $("cfgEnemyPreset").value;
+      if (preset === "Dummy") {
+        $("cfgToughness").value = "300";
+        $("cfgEnemySpeed").value = "0";
+        $("cfgAllWeakness").checked = true;
+      } else {
+        $("cfgToughness").value = "30";
+        $("cfgEnemySpeed").value = "204.6";
+        $("cfgAllWeakness").checked = false;
+      }
     });
   }
 

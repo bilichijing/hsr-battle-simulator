@@ -451,13 +451,32 @@ pub struct GpuTeamParams {
     pub enemy_max_toughness: f64,
     pub enemy_non_weak_res: f64,
     pub enemy_speed: f64,
+    pub st_def_pct: [f64; 4],
+    pub st_def_flat: [f64; 4],
+    pub st_out_heal: [f64; 4],
+    pub serv_base_def: f64,
+    pub serv_st_def_pct: f64,
+    pub serv_st_def_flat: f64,
+    pub hh_e1_heal: f64,
+    pub hh_e4_heal: f64,
+    pub hh_sk_main_pct: f64,
+    pub hh_sk_main_flat: f64,
+    pub hh_sk_adj_pct: f64,
+    pub hh_sk_adj_flat: f64,
+    pub hh_dp_pct: f64,
+    pub hh_dp_flat: f64,
+    pub hh_dp_low_thresh: f64,
+    pub rb_sk_heal_pct: f64,
+    pub lc21055_dmg: f64,
+    pub lc21055_thresh: f64,
+    pub enemy_base_atk: f64,
 
     // ── Integer fields (packed to multiple of 8 bytes!) ──
     pub rank: [u32; 4],
     pub level: [u32; 4],
     pub lc_id: [u32; 4],
-    /// Bitmask of dynamic relic sets per char:
-    /// bit0=134, bit1=110, bit2=114, bit3=125, bit4=127, bit5=323, bit6=301, bit7=311, bit8=318, bit9=104, bit10=121
+    /// Bitmask of dynamic/key relic sets per char:
+    /// bit0=134, bit1=110, bit2=114, bit3=125, bit4=127, bit5=323, bit6=301, bit7=311, bit8=318, bit9=104, bit10=121, bit11=308, bit12=302, bit13=108
     pub relic_mask: [u32; 4],
     pub ellen_skill_charge: u32,
     pub ellen_e1_turn_charge: u32,
@@ -477,6 +496,10 @@ pub struct GpuTeamParams {
     pub crit_mode: u32,
     pub qpq_mode: u32,      // 0=PriorityList, 1=LowestRatio, 2=SeededRandom
     pub qpq_prio: [u32; 3], // indices in 0..3
+    pub enemy_preset: u32,    // 0=Dummy, 1=BlackTideArcher4032050
+    pub enemy_is_elite: u32,  // 0=Minion, 1=Elite
+    pub enemy_weak_mask: u32, // 7-bit mask: Phys,Fire,Ice,Thunder,Wind,Quantum,Imaginary
+    pub has_lc21055: u32,
     pub _pad0: u32,
 }
 
@@ -503,6 +526,12 @@ pub struct GpuSimState {
     pub astra_a2_cd_cached: f64,
     pub astra_cur_basic_dmg: f64,
     pub rng_state: u64,
+    pub enemy_av: [f64; 5],
+    pub enemy_spd: [f64; 5],
+    pub enemy_pending_adv: [f64; 5],
+    pub ally_hp: [f64; 5],
+    pub ally_max_hp: [f64; 5],
+    pub ally_erosion: [f64; 5],
 
     // ── All 4-byte fields (even count -> multiple of 8 bytes!) ──
     pub unit_present: [u32; 7], // 0=absent, 1=active, 2=paused
@@ -586,6 +615,25 @@ pub struct GpuSimState {
     pub r121_cd_skip: [u32; 4],
     pub lc23063_new_voice_turns: u32,
     pub lc24000_stacks: u32,
+    pub enemy_present: [u32; 5],
+    pub enemy_atk_down_turns: [u32; 5],
+    pub enemy_imprison_spd: [u32; 5],
+    pub enemy_frozen_by: [i32; 5],
+    pub enemy_entangle_by: [i32; 5],
+    pub enemy_entangle_stacks: [u32; 5],
+    pub enemy_wind_stacks: [u32; 20],
+    pub enemy_wind_turns: [u32; 20],
+    pub enemy_bleed_turns: [u32; 20],
+    pub enemy_burn_turns: [u32; 20],
+    pub enemy_shock_turns: [u32; 20],
+    pub ally_huanxin: [u32; 5],
+    pub cur_attack_hit_enemy_mask: u32,
+    pub cur_attack_entangle_mask: u32,
+    pub cur_attack_huanxin_used: u32,
+    pub suspended_normal_actor: i32, // -1 or 0..3
+    pub lc24000_dmg_turns: u32,
+    pub lc24000_dmg_skip: u32,
+    pub _pad_ext: u32,
 }
 
 /// Compact 32-byte metadata written per candidate child by GPU beam expansion kernel.
@@ -898,7 +946,7 @@ impl GpuEngine {
         }
     }
 
-    fn verify_abi_sizes(&self) -> Result<(), String> {
+    pub fn verify_abi_sizes(&self) -> Result<(), String> {
         unsafe {
             let mut sizes = [0u32; 4];
             let mut err: ClInt = 0;
@@ -2442,7 +2490,7 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     let mut team_cd_perm = 0.0;
     let mut team_atk_perm = 0.0;
     let mut slot0_atk_perm = 0.0;
-    let mut team_dmg_perm = 0.0;
+    let team_dmg_perm = 0.0;
 
     // Relic 310 (折断的龙骨), 302 (仙舟), 317 (露莎卡), LC 20005 (齐颂), LC 21055 (直到明天的明天)
     let req310 = relic_param(&gd, "310", "2", 1, 0.30);
@@ -2456,6 +2504,7 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     let mut has_21055 = false;
     let mut lc20005_atk = 0.0;
     let mut lc21055_dmg = 0.0;
+    let mut lc21055_thresh = 0.50;
 
     for (i, &cid) in cids.iter().enumerate() {
         let b = sim.build(cid);
@@ -2474,11 +2523,14 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
         }
         if !has_21055 && b.lightcone_id == "21055" {
             has_21055 = true;
+            lc21055_thresh = b.lightcone_params.get(1).copied().unwrap_or(0.50);
             lc21055_dmg = b.lightcone_params.get(2).copied().unwrap_or(0.20);
         }
     }
     team_atk_perm += lc20005_atk;
-    team_dmg_perm += lc21055_dmg;
+    p.has_lc21055 = if has_21055 { 1 } else { 0 };
+    p.lc21055_dmg = lc21055_dmg;
+    p.lc21055_thresh = lc21055_thresh;
 
     // RobinS E2 permanent +18% team RES PEN
     let rb_ch = &gd.characters[ID_ROBINS];
@@ -2527,11 +2579,16 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
         p.st_def_ig_all[i] = pb.def_ignore_all;
         p.st_def_ig_basic[i] = pb.def_ignore_basic;
         p.st_def_ig_ultra[i] = pb.def_ignore_ultra;
+        p.st_def_pct[i] = pb.def_pct;
+        p.st_def_flat[i] = pb.def_flat;
+        p.st_out_heal[i] = pb.outgoing_heal;
 
         // Bake static battle-start relic bonuses matching gear.rs
         if b.relic_sets.get("108").copied().unwrap_or(0) >= 4 {
             let mut ig = relic_param(&gd, "108", "4", 0, 0.10);
-            if sim.config.all_weakness {
+            let has_quantum_weak = sim.config.all_weakness
+                || sim.enemies.iter().any(|e| e.is_weak_to(Element::Quantum));
+            if has_quantum_weak {
                 ig += relic_param(&gd, "108", "4", 1, 0.10);
             }
             p.st_def_ig_all[i] += ig;
@@ -2599,6 +2656,9 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
         if b.relic_sets.get("318").copied().unwrap_or(0) >= 2 { mask |= 1 << 8; }
         if b.relic_sets.get("104").copied().unwrap_or(0) >= 4 { mask |= 1 << 9; }
         if b.relic_sets.get("121").copied().unwrap_or(0) >= 4 { mask |= 1 << 10; }
+        if b.relic_sets.get("308").copied().unwrap_or(0) >= 2 { mask |= 1 << 11; }
+        if b.relic_sets.get("302").copied().unwrap_or(0) >= 2 { mask |= 1 << 12; }
+        if b.relic_sets.get("108").copied().unwrap_or(0) >= 4 { mask |= 1 << 13; }
         p.relic_mask[i] = mask;
     }
 
@@ -2635,6 +2695,9 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     p.serv_st_be = rb_b.panel_bonus.break_effect;
     p.serv_st_res_pen = rb_e2_pen;
     p.serv_st_def_ig_all = 0.0;
+    p.serv_base_def = rb_b.base_stats.def_base;
+    p.serv_st_def_pct = rb_b.panel_bonus.def_pct;
+    p.serv_st_def_flat = rb_b.panel_bonus.def_flat;
 
     // Ellen skill/trace/rank params
     let el_ch = &gd.characters[ID_ELLEN];
@@ -2765,11 +2828,21 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     p.rb_e4_spd_per = rr4.get(2).copied().unwrap_or(0.005);
     p.rb_exit_adv = rb_ch.memo_params("1151206", rb_b.skill_levels.memo_talent).first().copied().unwrap_or(0.50);
     p.robins_maze_dmg = rb_ch.skill_params("151207", 1).get(1).copied().unwrap_or(0.30);
+    p.rb_sk_heal_pct = rb_ch
+        .skill_params("151202", rb_b.skill_levels.skill)
+        .first()
+        .copied()
+        .unwrap_or(1.0);
 
     // Huohuo params
     let hh_ch = &gd.characters[ID_HUOHUO];
     let hh_b = sim.build(ID_HUOHUO);
     p.hh_basic_mult = hh_ch.skill_params("1121701", hh_b.skill_levels.basic).first().copied().unwrap_or(0.50);
+    let hp2 = hh_ch.skill_params("1121702", hh_b.skill_levels.skill);
+    p.hh_sk_main_pct = hp2.first().copied().unwrap_or(0.24);
+    p.hh_sk_main_flat = hp2.get(1).copied().unwrap_or(640.0);
+    p.hh_sk_adj_pct = hp2.get(2).copied().unwrap_or(0.192);
+    p.hh_sk_adj_flat = hp2.get(3).copied().unwrap_or(512.0);
     let hp3 = hh_ch.skill_params("1121703", hh_b.skill_levels.ultra);
     p.hh_ult_sp_pct = hp3.first().copied().unwrap_or(0.20);
     p.hh_ult_atk_base = hp3.get(1).copied().unwrap_or(0.40);
@@ -2778,9 +2851,15 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     p.hh_ult_sp_thresh = ha4.get(1).copied().unwrap_or(160.0);
     p.hh_ult_atk_extra = ha4.get(2).copied().unwrap_or(0.24);
     p.hh_a6_energy = hh_ch.trace_params("point08").first().copied().unwrap_or(1.0);
-    let hh_base_dp = hh_ch.skill_params("1121704", hh_b.skill_levels.talent).first().copied().unwrap_or(3.0) as u32;
+    let hp4 = hh_ch.skill_params("1121704", hh_b.skill_levels.talent);
+    let hh_base_dp = hp4.first().copied().unwrap_or(3.0) as u32;
+    p.hh_dp_pct = hp4.get(2).copied().unwrap_or(0.045);
+    p.hh_dp_flat = hp4.get(4).copied().unwrap_or(120.0);
+    p.hh_dp_low_thresh = hp4.get(5).copied().unwrap_or(0.50);
     p.hh_dp_dur = hh_base_dp + if hh_b.rank >= 1 { hh_ch.rank_params(1).first().copied().unwrap_or(1.0) as u32 } else { 0 };
+    p.hh_e1_heal = hh_ch.rank_params(1).get(1).copied().unwrap_or(0.20);
     p.hh_e1_spd = hh_ch.rank_params(1).get(2).copied().unwrap_or(0.12);
+    p.hh_e4_heal = hh_ch.rank_params(4).first().copied().unwrap_or(0.80);
     p.hh_e6_dmg = hh_ch.rank_params(6).first().copied().unwrap_or(0.50);
 
     // Gear params
@@ -2807,6 +2886,17 @@ pub fn pack_team_params(sim: &BattleSim) -> GpuTeamParams {
     p.all_weakness = if sim.config.all_weakness { 1 } else { 0 };
     p.enemy_non_weak_res = sim.config.non_weak_resistance;
     p.enemy_speed = sim.config.enemy_speed;
+    p.enemy_preset = match sim.config.enemy_preset {
+        crate::types::EnemyPreset::Dummy => 0,
+        crate::types::EnemyPreset::BlackTideArcher4032050 => 1,
+    };
+    p.enemy_is_elite = if sim.enemies.first().map(|e| e.is_elite).unwrap_or(false) {
+        1
+    } else {
+        0
+    };
+    p.enemy_weak_mask = sim.enemies.first().map(|e| e.weakness_bitmask()).unwrap_or(0x7F);
+    p.enemy_base_atk = sim.enemies.first().map(|e| e.base_atk).unwrap_or(0.0);
     p.crit_mode = match sim.config.crit_mode {
         CritMode::Expected => 0,
         CritMode::AlwaysCrit => 1,
@@ -2866,13 +2956,66 @@ pub fn pack_sim_state(sim: &BattleSim) -> GpuSimState {
         }
     }
     s.enemy_hunt_mark = -1;
+    for i in 0..5 {
+        s.enemy_frozen_by[i] = -1;
+        s.enemy_entangle_by[i] = -1;
+    }
     for (i, e) in sim.enemies.iter().enumerate().take(5) {
         s.enemy_toughness[i] = e.current_toughness;
         s.enemy_broken[i] = if e.is_broken { 1 } else { 0 };
         if e.has_ellen_hunt_mark {
             s.enemy_hunt_mark = i as i32;
         }
+        if let Some(qe) = sim.queue.get(&e.unit_id) {
+            s.enemy_present[i] = if qe.paused { 2 } else { 1 };
+            s.enemy_av[i] = qe.current_av;
+            s.enemy_spd[i] = qe.speed;
+            s.enemy_pending_adv[i] = qe.pending_self_advance;
+        }
+        s.enemy_atk_down_turns[i] = e.atk_down_turns;
+        s.enemy_imprison_spd[i] = if e.imprisoned_spd_down { 1 } else { 0 };
+        if let Some(ref cid) = e.frozen_by {
+            s.enemy_frozen_by[i] = char_idx(cid);
+        }
+        if let Some((ref cid, st)) = e.entanglement_by {
+            s.enemy_entangle_by[i] = char_idx(cid);
+            s.enemy_entangle_stacks[i] = st;
+        }
+        for w in &e.wind_shear_entries {
+            let ci = char_idx(&w.caster_id);
+            if (0..4).contains(&ci) {
+                s.enemy_wind_stacks[i * 4 + ci as usize] = w.stacks;
+                s.enemy_wind_turns[i * 4 + ci as usize] = w.remaining_turns;
+            }
+        }
+        for b in &e.bleed_entries {
+            let ci = char_idx(&b.caster_id);
+            if (0..4).contains(&ci) {
+                s.enemy_bleed_turns[i * 4 + ci as usize] = b.remaining_turns;
+            }
+        }
+        for b in &e.burn_entries {
+            let ci = char_idx(&b.caster_id);
+            if (0..4).contains(&ci) {
+                s.enemy_burn_turns[i * 4 + ci as usize] = b.remaining_turns;
+            }
+        }
+        for b in &e.shock_entries {
+            let ci = char_idx(&b.caster_id);
+            if (0..4).contains(&ci) {
+                s.enemy_shock_turns[i * 4 + ci as usize] = b.remaining_turns;
+            }
+        }
     }
+    for (u, &tid) in tgt_ids.iter().enumerate() {
+        s.ally_max_hp[u] = sim.ally_max_hp(tid);
+        s.ally_hp[u] = sim.ally_hp(tid);
+        s.ally_erosion[u] = sim.ally_erosion(tid);
+        s.ally_huanxin[u] = if sim.ally_has_huanxin(tid) { 1 } else { 0 };
+    }
+    s.cur_attack_hit_enemy_mask = sim.cur_attack_hit_enemy_mask;
+    s.cur_attack_entangle_mask = sim.cur_attack_entangle_eligible_mask;
+    s.cur_attack_huanxin_used = if sim.cur_attack_huanxin_used { 1 } else { 0 };
 
     s.sp = sim.sp;
     s.finished = if sim.finished { 1 } else { 0 };
@@ -2993,6 +3136,10 @@ pub fn pack_sim_state(sim: &BattleSim) -> GpuSimState {
     s.lc23067_echo_turns = sim.buffs.get("lc_23067_echo", ID_ASTRA).map(|b| b.remaining_turns).unwrap_or(0);
     s.lc23063_new_voice_turns = sim.buffs.get("lc_23063_new_voice", ID_ROBINS).map(|b| b.remaining_turns).unwrap_or(0);
     s.lc24000_stacks = sim.buffs.stacks_of("lc_24000_atk", ID_ELLEN);
+    s.lc24000_dmg_turns = sim.buffs.get("lc_24000_break_dmg", ID_ELLEN).map(|b| b.remaining_turns).unwrap_or(0);
+    s.lc24000_dmg_skip = sim.buffs.get("lc_24000_break_dmg", ID_ELLEN).map(|b| if b.skip_next_end_tick { 1 } else { 0 }).unwrap_or(0);
+    s.suspended_normal_actor = sim.suspended_normal_actor.as_deref().map(char_idx).unwrap_or(-1);
+    s._pad_ext = 0;
     s.lc20021_used = if sim.lc_20021_used { 1 } else { 0 };
     s.lc20022_stacks = sim.lc_20022_stacks;
 
@@ -3102,7 +3249,7 @@ fn seed_auto_gpu_states(
     while !sim.finished && guard < 1500 {
         guard += 1;
         drain(&mut sim, &mut ops, &mut cur_nid, op_arena);
-        let (actor, kind) = match sim.step_to_next_event() {
+        let (_actor, kind) = match sim.step_to_next_event() {
             Some(ev) => {
                 push_op(CombatOp::StepEvent, &mut ops, &mut cur_nid, op_arena);
                 ev
@@ -3111,11 +3258,13 @@ fn seed_auto_gpu_states(
         };
         if kind == UnitKind::Avatar {
             drain(&mut sim, &mut ops, &mut cur_nid, op_arena);
-            let choice = sim.ai_pick_action(&actor);
-            if sim.execute_player_action(choice).is_ok() {
-                push_op(CombatOp::Act(choice), &mut ops, &mut cur_nid, op_arena);
+            if let Some((cur_actor, UnitKind::Avatar)) = sim.pending_actor.clone() {
+                let choice = sim.ai_pick_action(&cur_actor);
+                if sim.execute_player_action(choice).is_ok() {
+                    push_op(CombatOp::Act(choice), &mut ops, &mut cur_nid, op_arena);
+                }
+                drain(&mut sim, &mut ops, &mut cur_nid, op_arena);
             }
-            drain(&mut sim, &mut ops, &mut cur_nid, op_arena);
         } else {
             drain(&mut sim, &mut ops, &mut cur_nid, op_arena);
         }

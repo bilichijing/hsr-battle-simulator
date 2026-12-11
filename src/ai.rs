@@ -40,13 +40,14 @@ impl BattleSim {
             if !self.can_cast_ult(cid) {
                 return false;
             }
-            // Eagle 4pc / DDD self-advance is wasted ONLY before the actor's E/A (`!turn_action_done`);
-            // right after E/A (`turn_action_done == true`), `current_av` is already reset so Eagle/DDD works!
+            // Eagle 4pc / DDD self-advance is wasted before the actor's unacted normal turn (including while suspended at AV=0)
+            let is_unacted_own_turn = (self.active_turn_owner.as_deref() == Some(cid)
+                && !self.is_extra_turn
+                && !self.turn_action_done)
+                || self.suspended_normal_actor.as_deref() == Some(cid);
             if !near_end
                 && p.hold_adv_ult_on_own_turn
-                && self.active_turn_owner.as_deref() == Some(cid)
-                && !self.is_extra_turn
-                && !self.turn_action_done
+                && is_unacted_own_turn
                 && self.has_ult_advance_gear(cid)
             {
                 return false;
@@ -60,7 +61,10 @@ impl BattleSim {
             }
             let target = self.pick_robins_ult_target();
             let target_is_acting_before_skill =
-                self.active_turn_owner.as_deref() == Some(target.as_str()) && !self.turn_action_done;
+                (self.active_turn_owner.as_deref() == Some(target.as_str())
+                    && !self.is_extra_turn
+                    && !self.turn_action_done)
+                    || self.suspended_normal_actor.as_deref() == Some(target.as_str());
             let target_av = self
                 .queue
                 .get(&target)
@@ -73,8 +77,18 @@ impl BattleSim {
             }
         };
 
+        let ellen_unacted_normal = (self.active_turn_owner.as_deref() == Some(ID_ELLEN)
+            && !self.is_extra_turn
+            && !self.turn_action_done)
+            || self.suspended_normal_actor.as_deref() == Some(ID_ELLEN);
+
         let ellen_ready = || -> Option<(String, Option<String>)> {
             if !can_fire_with_own_turn_rule(ID_ELLEN) {
+                return None;
+            }
+            // Hold Ellen Q before Ellen's own normal action (`!turn_action_done`): firing pre-action would
+            // preempt Ellen's normal turn at current_av == 0 and waste E1/A4/E6 advances (fire right after acting!)
+            if !near_end && p.hold_adv_ult_on_own_turn && ellen_unacted_normal {
                 return None;
             }
             if !near_end
@@ -127,6 +141,18 @@ impl BattleSim {
                     .map(|e| e.current_av < 15.0)
                     .unwrap_or(false);
             if waiting_for_initial_betsy {
+                return None;
+            }
+            // Hold Astra Q before Ellen's own unacted normal action if E6 Ellen would preempt Ellen at AV=0
+            // (or if Astra's DDD/23067 24% advance would waste on Ellen at AV=0 while Ult Field is already up)
+            if !near_end
+                && p.hold_adv_ult_on_own_turn
+                && ellen_unacted_normal
+                && (self.build(ID_ELLEN).rank >= 6
+                    || ((self.build(ID_ASTRA).lightcone_id == "21018"
+                        || self.build(ID_ASTRA).lightcone_id == "23067")
+                        && self.buffs.has_key("astra_ult_field", ID_ASTRA)))
+            {
                 return None;
             }
             if !near_end
@@ -275,18 +301,20 @@ impl BattleSim {
         while !self.finished && guard < 1500 {
             guard += 1;
             self.ai_drain_ults();
-            let (uid, kind) = match self.step_to_next_event() {
+            let (_uid, kind) = match self.step_to_next_event() {
                 Some(ev) => ev,
                 None => break,
             };
             match kind {
                 crate::av::UnitKind::Avatar => {
-                    // Pre-action Ults (still inside uid's turn)
+                    // Pre-action Ults (still inside uid's turn; may suspend uid if an Extra Turn was queued!)
                     self.ai_drain_ults();
-                    let choice = self.ai_pick_action(&uid);
-                    let _ = self.execute_player_action(choice);
-                    // Post-action / Pre-TurnEnd Ults (STILL inside uid's turn before OnTurnEnd!)
-                    self.ai_drain_ults();
+                    if let Some((cur_uid, crate::av::UnitKind::Avatar)) = self.pending_actor.clone() {
+                        let choice = self.ai_pick_action(&cur_uid);
+                        let _ = self.execute_player_action(choice);
+                        // Post-action / Pre-TurnEnd Ults (STILL inside cur_uid's turn before OnTurnEnd!)
+                        self.ai_drain_ults();
+                    }
                 }
                 _ => {
                     // Non-Avatar auto unit finished (`active_turn_owner == None`) -> legal Ult window!

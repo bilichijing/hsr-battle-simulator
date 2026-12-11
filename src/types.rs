@@ -240,10 +240,52 @@ impl Default for AiPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EnemyPreset {
+    /// 黑潮朽弓 (MonsterID 4032050 / Monster_W4_Shooter_01, 普通怪, Lv95 204.6速, 30韧性, 物理/冰/量子弱点)
+    #[serde(alias = "4032050", alias = "blacktide_4032050", alias = "black_tide_archer_4032050")]
+    BlackTideArcher4032050,
+    /// 旧版无交互木桩 (300韧性, 0速, 全弱点)
+    #[serde(alias = "dummy")]
+    Dummy,
+}
+
+impl EnemyPreset {
+    /// Used as serde field default so legacy `rotations/*.json` without `enemy_preset` deserialize as `Dummy`.
+    pub fn legacy_dummy() -> Self {
+        Self::Dummy
+    }
+
+    pub fn from_cli_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "4032050" | "blacktide" | "blacktide4032050" | "blacktide_4032050" | "blacktidearcher4032050" => {
+                Some(Self::BlackTideArcher4032050)
+            }
+            "dummy" | "0" => Some(Self::Dummy),
+            _ => None,
+        }
+    }
+
+    pub fn zh_name(&self) -> &'static str {
+        match self {
+            Self::BlackTideArcher4032050 => "黑潮朽弓(4032050)",
+            Self::Dummy => "无交互木桩",
+        }
+    }
+}
+
+impl Default for EnemyPreset {
+    fn default() -> Self {
+        Self::BlackTideArcher4032050
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SimConfig {
     pub max_av: f64,
+    #[serde(default = "EnemyPreset::legacy_dummy")]
+    pub enemy_preset: EnemyPreset,
     pub enemy_count: usize,
     pub enemy_level: u32,
     pub enemy_toughness: f64,
@@ -262,15 +304,58 @@ pub struct SimConfig {
     pub ai_policy: AiPolicy,
 }
 
-impl Default for SimConfig {
-    fn default() -> Self {
+impl SimConfig {
+    /// Legacy non-interactive dummy preset (300 toughness, 0 speed, all weakness).
+    pub fn dummy_preset() -> Self {
         Self {
             max_av: 300.0,
+            enemy_preset: EnemyPreset::Dummy,
             enemy_count: 1,
             enemy_level: 95,
             enemy_toughness: 300.0,
             enemy_speed: 0.0,
             all_weakness: true,
+            non_weak_resistance: 0.20,
+            use_techniques: true,
+            crit_mode: CritMode::Expected,
+            qpq_mode: QpqMode::default(),
+            rng_seed: 42,
+            rank_overrides: BTreeMap::new(),
+            robins_ult_target: "1514".to_string(),
+            ai_policy: AiPolicy::default(),
+        }
+    }
+
+    /// Apply default stats (toughness, speed, weakness) for the chosen enemy preset.
+    pub fn apply_enemy_preset(&mut self, preset: EnemyPreset) {
+        self.enemy_preset = preset;
+        match preset {
+            EnemyPreset::BlackTideArcher4032050 => {
+                self.enemy_toughness = 30.0;
+                self.enemy_speed = 204.6;
+                self.all_weakness = false;
+                self.non_weak_resistance = 0.20;
+            }
+            EnemyPreset::Dummy => {
+                self.enemy_toughness = 300.0;
+                self.enemy_speed = 0.0;
+                self.all_weakness = true;
+                self.non_weak_resistance = 0.20;
+            }
+        }
+    }
+}
+
+impl Default for SimConfig {
+    fn default() -> Self {
+        Self {
+            max_av: 300.0,
+            enemy_preset: EnemyPreset::BlackTideArcher4032050,
+            enemy_count: 1,
+            enemy_level: 95,
+            enemy_toughness: 30.0,
+            enemy_speed: 204.6,
+            all_weakness: false,
             non_weak_resistance: 0.20,
             use_techniques: true,
             crit_mode: CritMode::Expected,

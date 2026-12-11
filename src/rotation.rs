@@ -137,6 +137,7 @@ pub fn freesr_path_for_rotation(freesr_dir: &Path, rotation_path: &Path) -> Path
 /// (`qpq_mode`, `ai_policy`, `robins_ult_target`) so sweeping QPQ/policy keeps the best score.
 pub fn same_battle_conditions(a: &SimConfig, b: &SimConfig) -> bool {
     (a.max_av - b.max_av).abs() < 1e-6
+        && a.enemy_preset == b.enemy_preset
         && a.enemy_count == b.enemy_count
         && a.enemy_level == b.enemy_level
         && (a.enemy_toughness - b.enemy_toughness).abs() < 1e-6

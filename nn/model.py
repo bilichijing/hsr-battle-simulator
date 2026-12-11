@@ -1,4 +1,4 @@
-"""FiLM-ResMLP Policy + Value Network (HSRNN001).
+"""FiLM-ResMLP Policy + Value Network (HSRNN002).
 
 Exact architecture & binary `.hsrnn` weight layout parity with `src/nn.rs` and `src/gpu_kernel.cl`.
 """
@@ -12,29 +12,33 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-NN_MAGIC = b"HSRNN001"
-NN_FORMAT_VERSION = 1
+NN_MAGIC = b"HSRNN002"
+NN_FORMAT_VERSION = 2
 
-TEAM_FEAT_DIM = 64
-STATE_FEAT_DIM = 112
-NN_TEAM_H1 = 128
-NN_TEAM_H2 = 64
+TEAM_FEAT_DIM = 96
+STATE_FEAT_DIM = 176
+NN_TEAM_H1 = 192
+NN_TEAM_H2 = 96
 NN_HIDDEN = 256
 NN_HEAD_HIDDEN = 128
-NN_BLOCKS = 3
+NN_BLOCKS = 4
 NN_NUM_OPS = 8
-NN_FILM_DIM = (1 + 2 * NN_BLOCKS) * NN_HIDDEN  # 1792
+LEGAL_MASK_OFFSET = STATE_FEAT_DIM - NN_NUM_OPS  # 168
+TEAM_FEAT_IDX_IS_DUMMY = 70
+TEAM_FEAT_IDX_IS_4032050 = 71
+NN_FILM_DIM = (1 + 2 * NN_BLOCKS) * NN_HIDDEN  # 2304
 NN_LN_EPS = 1e-5
 
-TEAM_WEIGHTS_LEN = 133440
-STATE_WEIGHTS_LEN = 492684
+TEAM_WEIGHTS_LEN = 261216
+STATE_WEIGHTS_LEN = 641164
 
 
 class FiLMResBlock(nn.Module):
-    def __init__(self, hidden: int = NN_HIDDEN):
+    def __init__(self, hidden: int = NN_HIDDEN, dropout: float = 0.10):
         super().__init__()
         self.fc1 = nn.Linear(hidden, hidden)
         self.ln1 = nn.LayerNorm(hidden, eps=NN_LN_EPS)
+        self.drop = nn.Dropout(dropout)
         self.fc2 = nn.Linear(hidden, hidden)
         # Small residual branch init for smooth optimization
         nn.init.normal_(self.fc2.weight, mean=0.0, std=0.02)
@@ -43,40 +47,45 @@ class FiLMResBlock(nn.Module):
     def forward(self, x: torch.Tensor, gamma: torch.Tensor, beta: torch.Tensor) -> torch.Tensor:
         h = self.ln1(self.fc1(x))
         h = F.silu(h * (1.0 + gamma) + beta)
+        h = self.drop(h)
         return x + self.fc2(h)
 
 
 class FiLMResMLP(nn.Module):
     """Dual-head FiLM-conditioned Residual MLP predicting remaining optimal damage & 8-op policy."""
 
-    def __init__(self):
+    def __init__(self, team_dropout: float = 0.15, state_dropout: float = 0.10):
         super().__init__()
         # TeamEncoder (runs once per battle in Rust/OpenCL!)
         self.t_fc1 = nn.Linear(TEAM_FEAT_DIM, NN_TEAM_H1)
         self.t_ln1 = nn.LayerNorm(NN_TEAM_H1, eps=NN_LN_EPS)
+        self.t_drop1 = nn.Dropout(team_dropout)
         self.t_fc2 = nn.Linear(NN_TEAM_H1, NN_TEAM_H2)
         self.t_ln2 = nn.LayerNorm(NN_TEAM_H2, eps=NN_LN_EPS)
+        self.t_drop2 = nn.Dropout(team_dropout)
         self.t_out = nn.Linear(NN_TEAM_H2, NN_FILM_DIM)
         # Zero-init FiLM head so modulation starts as exact identity (1 + 0, + 0)
         nn.init.zeros_(self.t_out.weight)
         nn.init.zeros_(self.t_out.bias)
 
-        # StateEncoder + 3 FiLM-ResBlocks
+        # StateEncoder + 4 FiLM-ResBlocks
         self.s_fc1 = nn.Linear(STATE_FEAT_DIM, NN_HIDDEN)
         self.s_ln1 = nn.LayerNorm(NN_HIDDEN, eps=NN_LN_EPS)
-        self.blocks = nn.ModuleList([FiLMResBlock(NN_HIDDEN) for _ in range(NN_BLOCKS)])
+        self.blocks = nn.ModuleList([FiLMResBlock(NN_HIDDEN, state_dropout) for _ in range(NN_BLOCKS)])
 
         # Value head: predicts normalized remaining optimal damage (D_final - D_cur) / D_auto
         self.val_fc1 = nn.Linear(NN_HIDDEN, NN_HEAD_HIDDEN)
+        self.val_drop = nn.Dropout(state_dropout)
         self.val_fc2 = nn.Linear(NN_HEAD_HIDDEN, 1)
 
         # Policy head: 8 discrete ops (masked by legal_mask)
         self.pol_fc1 = nn.Linear(NN_HIDDEN, NN_HEAD_HIDDEN)
+        self.pol_drop = nn.Dropout(state_dropout)
         self.pol_fc2 = nn.Linear(NN_HEAD_HIDDEN, NN_NUM_OPS)
 
     def encode_team(self, team_feats: torch.Tensor) -> torch.Tensor:
-        h = F.silu(self.t_ln1(self.t_fc1(team_feats)))
-        h = F.silu(self.t_ln2(self.t_fc2(h)))
+        h = self.t_drop1(F.silu(self.t_ln1(self.t_fc1(team_feats))))
+        h = self.t_drop2(F.silu(self.t_ln2(self.t_fc2(h))))
         return self.t_out(h)
 
     def forward_from_film(
@@ -91,10 +100,10 @@ class FiLMResMLP(nn.Module):
             beta = film[:, b_off : b_off + NN_HIDDEN]
             x = blk(x, gamma, beta)
 
-        vh = F.silu(self.val_fc1(x))
+        vh = self.val_drop(F.silu(self.val_fc1(x)))
         val = self.val_fc2(vh).squeeze(-1)
 
-        ph = F.silu(self.pol_fc1(x))
+        ph = self.pol_drop(F.silu(self.pol_fc1(x)))
         logits = self.pol_fc2(ph)
         return val, logits
 

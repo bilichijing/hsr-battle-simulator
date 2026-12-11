@@ -400,6 +400,7 @@ impl BattleSim {
                 if !self.robins.servant_alive {
                     self.robins.servant_alive = true;
                     self.robins.member_count = 1;
+                    self.init_servant_health();
                     // BattleCry: +20*(1+ERR) energy when summoned!
                     let bc_e = ch
                         .memo_params("1151205", b.skill_levels.memo_talent)
@@ -410,10 +411,13 @@ impl BattleSim {
                     log.notes.push(format!("召唤「晴空乐手」贝茜，贴近海的心跳+{:.2}能量", g_bc));
                     self.gear_on_summon_memosprite(ID_ROBINS, &mut log);
                 } else {
+                    let heal_pct = p.first().copied().unwrap_or(1.0);
                     let h_add = p.get(1).copied().unwrap_or(6.0);
+                    let sv_heal = self.ally_max_hp(ID_ROBINS_SERVANT) * heal_pct;
+                    self.apply_ally_heal(ID_ROBINS_SERVANT, sv_heal, &mut log);
                     self.on_heal_event(ID_ROBINS, ID_ROBINS_SERVANT, &mut log);
                     self.robins_add_hyper(ID_ROBINS, h_add, true, &mut log);
-                    log.notes.push(format!("治疗「晴空乐手」并获得+{:.0}气氛值", h_add));
+                    log.notes.push(format!("治疗「晴空乐手」({:.0})并获得+{:.0}气氛值", sv_heal, h_add));
                 }
 
                 let g_sk = self.add_energy(ID_ROBINS, 30.0, false);
@@ -668,6 +672,7 @@ impl BattleSim {
             self.robins.member_count = 0;
             self.robins.e1_recorded_damage = 0.0;
             self.lc_20022_stacks = 0;
+            self.clear_servant_health();
 
             self.queue.remove(ID_ROBINS_SERVANT);
             self.queue.remove(ID_ROBINS_COUNTDOWN);

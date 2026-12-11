@@ -22,10 +22,17 @@
 #define SK_MEMO 5
 #define SK_ADD 6
 
-// Elements: 0=Ice, 1=Quantum, 2=Wind
-#define EL_ICE 0
-#define EL_QUANTUM 1
-#define EL_WIND 2
+// Elements (7-element order matching Rust Element enum)
+#define EL_PHYSICAL 0
+#define EL_FIRE 1
+#define EL_ICE 2
+#define EL_THUNDER 3
+#define EL_WIND 4
+#define EL_QUANTUM 5
+#define EL_IMAGINARY 6
+
+#define ENEMY_PRESET_DUMMY 0u
+#define ENEMY_PRESET_4032050 1u
 
 // GPU Ops (0..7)
 #define OP_STEP 0
@@ -193,6 +200,25 @@ typedef struct {
     double enemy_max_toughness;
     double enemy_non_weak_res;
     double enemy_speed;
+    double st_def_pct[4];
+    double st_def_flat[4];
+    double st_out_heal[4];
+    double serv_base_def;
+    double serv_st_def_pct;
+    double serv_st_def_flat;
+    double hh_e1_heal;
+    double hh_e4_heal;
+    double hh_sk_main_pct;
+    double hh_sk_main_flat;
+    double hh_sk_adj_pct;
+    double hh_sk_adj_flat;
+    double hh_dp_pct;
+    double hh_dp_flat;
+    double hh_dp_low_thresh;
+    double rb_sk_heal_pct;
+    double lc21055_dmg;
+    double lc21055_thresh;
+    double enemy_base_atk;
 
     uint rank[4];
     uint level[4];
@@ -216,6 +242,10 @@ typedef struct {
     uint crit_mode;
     uint qpq_mode;
     uint qpq_prio[3];
+    uint enemy_preset;
+    uint enemy_is_elite;
+    uint enemy_weak_mask;
+    uint has_lc21055;
     uint _pad0;
 } GpuTeamParams;
 
@@ -236,6 +266,12 @@ typedef struct {
     double astra_a2_cd_cached;
     double astra_cur_basic_dmg;
     ulong rng_state;
+    double enemy_av[5];
+    double enemy_spd[5];
+    double enemy_pending_adv[5];
+    double ally_hp[5];
+    double ally_max_hp[5];
+    double ally_erosion[5];
 
     uint unit_present[7];
     uint enemy_broken[5];
@@ -313,6 +349,25 @@ typedef struct {
     uint r121_cd_skip[4];
     uint lc23063_new_voice_turns;
     uint lc24000_stacks;
+    uint enemy_present[5];
+    uint enemy_atk_down_turns[5];
+    uint enemy_imprison_spd[5];
+    int enemy_frozen_by[5];
+    int enemy_entangle_by[5];
+    uint enemy_entangle_stacks[5];
+    uint enemy_wind_stacks[20];
+    uint enemy_wind_turns[20];
+    uint enemy_bleed_turns[20];
+    uint enemy_burn_turns[20];
+    uint enemy_shock_turns[20];
+    uint ally_huanxin[5];
+    uint cur_attack_hit_enemy_mask;
+    uint cur_attack_entangle_mask;
+    uint cur_attack_huanxin_used;
+    int suspended_normal_actor;
+    uint lc24000_dmg_turns;
+    uint lc24000_dmg_skip;
+    uint _pad_ext;
 } GpuSimState;
 
 typedef struct {
@@ -344,6 +399,8 @@ typedef struct {
     double def_ig_all;
     double def_ig_basic;
     double def_ig_ultra;
+    double defense;
+    double outgoing_heal;
 } LiveStats;
 
 // ── Exact SimpleRng (matches Rust src/types.rs xorshift64*) ──
@@ -430,6 +487,56 @@ static inline void queue_finish_turn(GpuSimState* s, int uid) {
     s->unit_av[uid] = nav > 0.0 ? nav : 0.0;
 }
 
+static inline void enemy_update_speed(GpuSimState* s, int ei, double new_spd) {
+    if (ei < 0 || ei >= 5 || s->enemy_present[ei] == 0u || new_spd <= 0.0) return;
+    double old_spd = s->enemy_spd[ei];
+    if (fabs(old_spd - new_spd) < 1e-9) return;
+    if (old_spd < 1.0) old_spd = 1.0;
+    if (s->enemy_present[ei] == 1u) {
+        double nav = s->enemy_av[ei] * (old_spd / new_spd);
+        s->enemy_av[ei] = nav > 0.0 ? nav : 0.0;
+    }
+    s->enemy_spd[ei] = new_spd;
+}
+
+static inline void enemy_apply_delay(GpuSimState* s, int ei, double rate) {
+    if (ei < 0 || ei >= 5 || rate <= 0.0 || s->enemy_present[ei] != 1u) return;
+    double spd = s->enemy_spd[ei] > 1.0 ? s->enemy_spd[ei] : 1.0;
+    s->enemy_av[ei] += (AV_PER_ACTION / spd) * rate;
+}
+
+static inline void enemy_finish_turn(GpuSimState* s, int ei) {
+    if (ei < 0 || ei >= 5 || s->enemy_present[ei] != 1u) return;
+    double spd = s->enemy_spd[ei] > 1.0 ? s->enemy_spd[ei] : 1.0;
+    double base_av = AV_PER_ACTION / spd;
+    double adv = s->enemy_pending_adv[ei];
+    s->enemy_pending_adv[ei] = 0.0;
+    double nav = base_av * (1.0 - adv);
+    s->enemy_av[ei] = nav > 0.0 ? nav : 0.0;
+}
+
+static inline double ally_hp_ratio_cl(const GpuSimState* s, int u) {
+    if (u < 0 || u >= 5 || s->ally_max_hp[u] <= 1e-9) return 1.0;
+    return clamp_d(s->ally_hp[u] / s->ally_max_hp[u], 0.0, 1.0);
+}
+
+static inline void apply_ally_heal_cl(GpuSimState* s, int u, double amt) {
+    if (u < 0 || u >= 5 || amt <= 0.0) return;
+    double max_hp = s->ally_max_hp[u];
+    double new_hp = min_d(s->ally_hp[u] + amt, max_hp);
+    s->ally_hp[u] = new_hp;
+    double er_before = s->ally_erosion[u];
+    if (er_before > 1e-9) {
+        double new_er = er_before - amt;
+        if (new_er <= 1e-9) {
+            s->ally_erosion[u] = 0.0;
+            s->ally_huanxin[u] = 1u;
+        } else {
+            s->ally_erosion[u] = new_er;
+        }
+    }
+}
+
 static inline void apply_action_advance(GpuSimState* s, int src, int tgt, double rate) {
     if (rate <= 0.0) return;
     // RobinS 【特邀嘉宾】 whitelist: holder cannot advance OTHER allies
@@ -474,7 +581,7 @@ static inline uint ellen_a2_provider_count(const __global GpuTeamParams* p, cons
     // Huohuo provides positive buff to Ellen?
     int hh_p = (s->hh_dp_turns > 0 && p->rank[U_HUOHUO] >= 1) || (s->hh_ult_turns[U_ELLEN] > 0)
         || (s->hh_e6_turns[U_ELLEN] > 0) || (s->r125_rain_turns > 0)
-        || (p->lc_id[U_HUOHUO] == 21055)
+        || (p->lc_id[U_HUOHUO] == 21055u && ally_hp_ratio_cl(s, U_ELLEN) >= p->lc21055_thresh - 1e-9)
         || (s->r114_spd_turns[U_ELLEN] > 0 && (p->relic_mask[U_HUOHUO] & (1u << 2)) != 0);
     if (hh_p) cnt++;
 
@@ -502,10 +609,16 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
     double def_ig_all = p->st_def_ig_all[cid];
     double def_ig_basic = p->st_def_ig_basic[cid];
     double def_ig_ultra = p->st_def_ig_ultra[cid];
+    double out_heal = p->st_out_heal[cid];
 
-    // Huohuo E1 +12% SPD aura
+    // Huohuo E1 +12% SPD aura & +20% Outgoing Heal on Huohuo
     if (s->hh_dp_turns > 0 && p->rank[U_HUOHUO] >= 1) {
         spd_pct += p->hh_e1_spd;
+        if (cid == U_HUOHUO) out_heal += p->hh_e1_heal;
+    }
+    // LC 21055 (直到明天的明天): +12%..20% DMG while ally HP% >= 50%
+    if (p->has_lc21055 != 0u && ally_hp_ratio_cl(s, cid) >= p->lc21055_thresh - 1e-9) {
+        dmg += p->lc21055_dmg;
     }
     // Huohuo Ult ATK%
     if (s->hh_ult_turns[cid] > 0) {
@@ -602,12 +715,14 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
             def_ig_ultra += p->lc_p[3];
         }
     }
-    // LC 24000 (记一位星神的陨落): +p0 ATK% per stack (max 4) + permanent full-uptime p2 DMG%
+    // LC 24000 (记一位星神的陨落): +p0 ATK% per stack (max 4) + p2 DMG% for p3 turns after weakness break
     if (cid == U_ELLEN && p->lc_id[U_ELLEN] == 24000) {
         if (s->lc24000_stacks > 0) {
             atk_pct += p->lc_p[0] * (double)s->lc24000_stacks;
         }
-        dmg += p->lc_p[2];
+        if (s->lc24000_dmg_turns > 0) {
+            dmg += p->lc_p[2];
+        }
     }
     // LC 23067 (Astra Sig Echo +40% Team CDMG)
     if (s->lc23067_echo_turns > 0) {
@@ -681,6 +796,8 @@ static NOINLINE LiveStats compute_char_stats(const __global GpuTeamParams* p, co
     st.def_ig_all = def_ig_all;
     st.def_ig_basic = def_ig_basic;
     st.def_ig_ultra = def_ig_ultra;
+    st.defense = p->base_def[cid] * (1.0 + p->st_def_pct[cid]) + p->st_def_flat[cid];
+    st.outgoing_heal = out_heal;
     return st;
 }
 
@@ -698,6 +815,9 @@ static NOINLINE LiveStats compute_servant_stats(const __global GpuTeamParams* p,
     double def_ig_all = p->serv_st_def_ig_all;
 
     if (s->hh_dp_turns > 0 && p->rank[U_HUOHUO] >= 1) spd_pct += p->hh_e1_spd;
+    if (p->has_lc21055 != 0u && ally_hp_ratio_cl(s, T_SERVANT) >= p->lc21055_thresh - 1e-9) {
+        dmg += p->lc21055_dmg;
+    }
     if (s->r125_rain_turns > 0) cd += p->relic_125_cd;
     if ((p->relic_mask[U_ROBINS] & (1u << 5)) != 0 && s->rb_servant_alive != 0) spd_pct += p->relic_323_spd;
     if (s->r127_active != 0) {
@@ -757,7 +877,24 @@ static NOINLINE LiveStats compute_servant_stats(const __global GpuTeamParams* p,
     st.def_ig_all = def_ig_all;
     st.def_ig_basic = 0.0;
     st.def_ig_ultra = 0.0;
+    st.defense = p->serv_base_def * (1.0 + p->serv_st_def_pct) + p->serv_st_def_flat;
+    st.outgoing_heal = 0.0;
     return st;
+}
+
+static inline void sync_one_ally_max_hp(GpuSimState* s, int u, double new_max) {
+    if (new_max < 1.0) new_max = 1.0;
+    double old_max = s->ally_max_hp[u];
+    double cur = s->ally_hp[u];
+    if (old_max > 1e-9 && fabs(new_max - old_max) > 1e-9) {
+        double scaled = clamp_d(cur * (new_max / old_max), 1.0, new_max);
+        s->ally_hp[u] = scaled;
+        double max_er = max_d(new_max - scaled, 0.0);
+        if (s->ally_erosion[u] > max_er) s->ally_erosion[u] = max_er;
+    } else if (old_max <= 1e-9) {
+        s->ally_hp[u] = new_max;
+    }
+    s->ally_max_hp[u] = new_max;
 }
 
 static NOINLINE void refresh_dynamic_buffs(const __global GpuTeamParams* p, GpuSimState* s) {
@@ -771,14 +908,18 @@ static NOINLINE void refresh_dynamic_buffs(const __global GpuTeamParams* p, GpuS
         s->astra_sk2_atk_cached = 0.0;
     }
 
-    // Sync speeds for all 4 avatars + Servant (if in Fever)
+    // Sync speeds & proportional MaxHP for all 4 avatars + Servant
     for (int i = 0; i < 4; i++) {
         LiveStats st = compute_char_stats(p, s, i, 1);
         queue_update_speed(s, i, st.spd);
+        sync_one_ally_max_hp(s, i, st.hp);
     }
-    if (s->rb_servant_alive != 0 && s->rb_in_fever != 0) {
+    if (s->rb_servant_alive != 0u) {
         LiveStats sv = compute_servant_stats(p, s);
-        queue_update_speed(s, U_SERVANT, sv.spd);
+        if (s->rb_in_fever != 0u) {
+            queue_update_speed(s, U_SERVANT, sv.spd);
+        }
+        sync_one_ally_max_hp(s, T_SERVANT, sv.hp);
     }
 }
 
@@ -808,9 +949,10 @@ static inline double enemy_total_vuln(const __global GpuTeamParams* p, const Gpu
 }
 
 static inline double elem_break_mult(int elem) {
+    if (elem == EL_PHYSICAL || elem == EL_FIRE) return 2.0;
     if (elem == EL_WIND) return 1.5;
-    if (elem == EL_ICE) return 1.0;
-    return 0.5; // Quantum
+    if (elem == EL_ICE || elem == EL_THUNDER) return 1.0;
+    return 0.5; // Quantum / Imaginary
 }
 
 static void record_dmg(const __global GpuTeamParams* p, GpuSimState* s, int attr_cid, int tidx, int sk_type, int is_true, double dmg, int is_attack_hit) {
@@ -862,16 +1004,28 @@ static NOINLINE void apply_hit(
 
     int is_basic_norm = (sk_type == SK_NORMAL || sk_type == SK_ENH_NORMAL) ? 1 : 0;
     double vuln = enemy_total_vuln(p, s, tidx, is_basic_norm);
-    double base_res = (p->all_weakness != 0) ? 0.0 : p->enemy_non_weak_res;
+    int is_weak = ((p->enemy_weak_mask & (1u << elem)) != 0u) ? 1 : 0;
+    double base_res = is_weak ? 0.0 : p->enemy_non_weak_res;
     int was_broken = (s->enemy_broken[tidx] != 0) ? 1 : 0;
 
     int broke_now = 0;
-    if (tough_dmg > 0.0 && !was_broken && p->all_weakness != 0) {
+    if (tough_dmg > 0.0 && !was_broken && is_weak && p->enemy_max_toughness > 0.0) {
         s->enemy_toughness[tidx] -= tough_dmg;
-        if (s->enemy_toughness[tidx] <= 1e-6) {
+        if (s->enemy_toughness[tidx] <= 1e-9) {
             s->enemy_toughness[tidx] = 0.0;
             s->enemy_broken[tidx] = 1;
             broke_now = 1;
+        }
+    }
+
+    // Track hit enemy targets & apply 【焕新】 (+50% DMG in dmg_zone, non-stacking)
+    double huanxin_dmg = 0.0;
+    if (is_attack_hit) {
+        s->cur_attack_hit_enemy_mask |= (1u << tidx);
+        int hx_u = (sk_type == SK_MEMO) ? T_SERVANT : ((sk_type == SK_FUA || sk_type == SK_ADD) ? -1 : attr_cid);
+        if (hx_u >= 0 && hx_u < 5 && s->ally_huanxin[hx_u] != 0u) {
+            huanxin_dmg = 0.50;
+            s->cur_attack_huanxin_used = 1u;
         }
     }
 
@@ -882,7 +1036,7 @@ static NOINLINE void apply_hit(
     else if (sk_type == SK_ULTRA) sk_dmg = st->ultra_dmg;
     else if (sk_type == SK_FUA) sk_dmg = st->fua_dmg;
 
-    double dmg_zone = 1.0 + st->dmg + st->elem_dmg + sk_dmg;
+    double dmg_zone = 1.0 + st->dmg + st->elem_dmg + sk_dmg + huanxin_dmg;
     double vuln_zone = 1.0 + vuln;
     double def_ig = st->def_ig_all + extra_def_ig;
     if (is_basic_norm) def_ig += st->def_ig_basic;
@@ -910,7 +1064,57 @@ static NOINLINE void apply_hit(
         double b_res = calc_res_zone(base_res, st->res_pen);
         double b_dmg = b_base * b_be * b_vuln * b_def * b_res;
         record_dmg(p, s, attr_cid, tidx, sk_type, 0, b_dmg, 0);
+
+        if (p->enemy_speed > 0.0 && s->enemy_present[tidx] == 1u) {
+            double delay = 0.25;
+            if (elem == EL_ICE) {
+                s->enemy_frozen_by[tidx] = attr_cid;
+            } else if (elem == EL_QUANTUM) {
+                delay += 0.20 * (1.0 + st->be);
+                s->enemy_entangle_by[tidx] = attr_cid;
+                s->enemy_entangle_stacks[tidx] = 1u;
+            } else if (elem == EL_WIND) {
+                uint add_s = (p->enemy_is_elite != 0u) ? 3u : 1u;
+                int slot = tidx * 4 + attr_cid;
+                uint ns = (s->enemy_wind_turns[slot] > 0u ? s->enemy_wind_stacks[slot] : 0u) + add_s;
+                s->enemy_wind_stacks[slot] = ns > 5u ? 5u : ns;
+                s->enemy_wind_turns[slot] = 2u;
+            } else if (elem == EL_PHYSICAL) {
+                s->enemy_bleed_turns[tidx * 4 + attr_cid] = 2u;
+            } else if (elem == EL_FIRE) {
+                s->enemy_burn_turns[tidx * 4 + attr_cid] = 2u;
+            } else if (elem == EL_THUNDER) {
+                s->enemy_shock_turns[tidx * 4 + attr_cid] = 2u;
+            } else if (elem == EL_IMAGINARY) {
+                delay += 0.30 * (1.0 + st->be);
+                if (s->enemy_imprison_spd[tidx] == 0u) {
+                    s->enemy_imprison_spd[tidx] = 1u;
+                    enemy_update_speed(s, tidx, p->enemy_speed * 0.90);
+                }
+            }
+            enemy_apply_delay(s, tidx, delay);
+        }
+        // LC 24000 (记一位星神的陨落): OnWeaknessBreak -> +24% DMG for 2 TargetTurnEnd turns (includes Sharkboo breaks!)
+        if (attr_cid == U_ELLEN && p->lc_id[U_ELLEN] == 24000) {
+            uint dur = (uint)(p->lc_p[3] + 0.5);
+            s->lc24000_dmg_turns = dur > 0u ? dur : 2u;
+            s->lc24000_dmg_skip = (s->pending_turn_end_owner == U_ELLEN) ? 1u : 0u;
+        }
     }
+}
+
+static void apply_break_dot_hit(const __global GpuTeamParams* p, GpuSimState* s, int caster, int tidx, int elem, double base_val) {
+    if (caster < 0 || caster >= 4 || tidx < 0 || (uint)tidx >= p->enemy_count) return;
+    LiveStats st = compute_char_stats(p, s, caster, 1);
+    int is_weak = ((p->enemy_weak_mask & (1u << elem)) != 0u) ? 1 : 0;
+    double base_res = is_weak ? 0.0 : p->enemy_non_weak_res;
+    double be_zone = 1.0 + st.be;
+    double vuln_zone = 1.0 + enemy_total_vuln(p, s, tidx, 0);
+    double def_zone = calc_def_zone(p->level[caster], p->enemy_level, st.def_ig_all);
+    double res_zone = calc_res_zone(base_res, st.res_pen);
+    double red_zone = (s->enemy_broken[tidx] != 0u) ? 1.0 : 0.9;
+    double dmg = base_val * be_zone * vuln_zone * red_zone * res_zone * def_zone;
+    record_dmg(p, s, caster, tidx, SK_ADD, 0, dmg, 0);
 }
 
 // ── Character & Gear Event Hooks ──
@@ -1013,20 +1217,68 @@ static void on_heal_event(const __global GpuTeamParams* p, GpuSimState* s, int h
     refresh_dynamic_buffs(p, s);
 }
 
+static inline double huohuo_calc_heal_cl(const __global GpuTeamParams* p, const GpuSimState* s, int tgt_u, double hp_pct, double flat) {
+    LiveStats hh = compute_char_stats(p, s, U_HUOHUO, 1);
+    double e4_bonus = 0.0;
+    if (p->rank[U_HUOHUO] >= 4u) {
+        double miss = clamp_d(1.0 - ally_hp_ratio_cl(s, tgt_u), 0.0, 1.0);
+        e4_bonus = p->hh_e4_heal * miss;
+    }
+    return (hh.hp * hp_pct + flat) * (1.0 + hh.outgoing_heal + e4_bonus);
+}
+
 static void huohuo_trigger_dp(const __global GpuTeamParams* p, GpuSimState* s, int acting_unit) {
     if (s->hh_dp_turns == 0) return;
+
+    int max_cands = (s->rb_servant_alive != 0u) ? 5 : 4;
+    int lowest_u = U_ELLEN;
+    double lowest_r = 1e30;
+    for (int c = 0; c < max_cands; c++) {
+        double r = ally_hp_ratio_cl(s, c);
+        if (r < lowest_r - 1e-9) {
+            lowest_r = r;
+            lowest_u = c;
+        }
+    }
+    uint extra_low_mask = 0u;
+    for (int c = 0; c < max_cands; c++) {
+        if (c != acting_unit && c != lowest_u && ally_hp_ratio_cl(s, c) <= p->hh_dp_low_thresh + 1e-9) {
+            extra_low_mask |= (1u << c);
+        }
+    }
+
+    // 1. Heal acting unit
+    double h1 = huohuo_calc_heal_cl(p, s, acting_unit, p->hh_dp_pct, p->hh_dp_flat);
+    apply_ally_heal_cl(s, acting_unit, h1);
     add_energy(p, s, U_HUOHUO, p->hh_a6_energy, 0);
     on_heal_event(p, s, U_HUOHUO, acting_unit);
     if (p->rank[U_HUOHUO] >= 6 && acting_unit >= 0 && acting_unit < 4) {
         s->hh_e6_turns[acting_unit] = 2;
         s->hh_e6_skip[acting_unit] = (s->active_turn_owner == acting_unit) ? 1 : 0;
     }
-    // 2nd heal: lowest HP% ally -> slot 0 Ellen
+
+    // 2. Heal dynamically lowest HP% ally
+    double h2 = huohuo_calc_heal_cl(p, s, lowest_u, p->hh_dp_pct, p->hh_dp_flat);
+    apply_ally_heal_cl(s, lowest_u, h2);
     add_energy(p, s, U_HUOHUO, p->hh_a6_energy, 0);
-    on_heal_event(p, s, U_HUOHUO, U_ELLEN);
-    if (p->rank[U_HUOHUO] >= 6) {
-        s->hh_e6_turns[U_ELLEN] = 2;
-        s->hh_e6_skip[U_ELLEN] = (s->active_turn_owner == U_ELLEN) ? 1 : 0;
+    on_heal_event(p, s, U_HUOHUO, lowest_u);
+    if (p->rank[U_HUOHUO] >= 6 && lowest_u >= 0 && lowest_u < 4) {
+        s->hh_e6_turns[lowest_u] = 2;
+        s->hh_e6_skip[lowest_u] = (s->active_turn_owner == lowest_u) ? 1 : 0;
+    }
+
+    // 3. Heal any additional allies currently <= 50% HP
+    for (int c = 0; c < max_cands; c++) {
+        if ((extra_low_mask & (1u << c)) != 0u) {
+            double hx = huohuo_calc_heal_cl(p, s, c, p->hh_dp_pct, p->hh_dp_flat);
+            apply_ally_heal_cl(s, c, hx);
+            add_energy(p, s, U_HUOHUO, p->hh_a6_energy, 0);
+            on_heal_event(p, s, U_HUOHUO, c);
+            if (p->rank[U_HUOHUO] >= 6 && c >= 0 && c < 4) {
+                s->hh_e6_turns[c] = 2;
+                s->hh_e6_skip[c] = (s->active_turn_owner == c) ? 1 : 0;
+            }
+        }
     }
 }
 
@@ -1177,6 +1429,32 @@ static void on_ally_attack_start(const __global GpuTeamParams* p, GpuSimState* s
 }
 
 static NOINLINE void on_ally_attack_finished(const __global GpuTeamParams* p, GpuSimState* s, int attacker, int sk_type, int is_ellen_eb, int is_summon, int trig_ellen_tal) {
+    // 0a. Quantum Entanglement hit stacking (+1 stack per attack on already-entangled enemy, max 5)
+    uint ent_hits = s->cur_attack_entangle_mask & s->cur_attack_hit_enemy_mask;
+    if (ent_hits != 0u) {
+        for (uint t = 0; t < p->enemy_count; t++) {
+            if ((ent_hits & (1u << t)) != 0u && s->enemy_entangle_by[t] >= 0 && s->enemy_entangle_stacks[t] < 5u) {
+                s->enemy_entangle_stacks[t] += 1u;
+            }
+        }
+    }
+    // 0b. Consume 【焕新】 if used, then post-attack 【侵蚀】 recovery (20% * hit_cnt of erosion_hp)
+    int hx_u = (sk_type == SK_MEMO) ? T_SERVANT : (is_summon ? -1 : attacker);
+    if (hx_u >= 0 && hx_u < 5) {
+        if (s->cur_attack_huanxin_used != 0u) {
+            s->ally_huanxin[hx_u] = 0u;
+            s->cur_attack_huanxin_used = 0u;
+        }
+        uint hit_mask = s->cur_attack_hit_enemy_mask;
+        if (hit_mask != 0u && s->ally_erosion[hx_u] > 1e-9) {
+            uint hit_cnt = popcount(hit_mask);
+            double pct = min_d(1.0, 0.20 * (double)hit_cnt);
+            apply_ally_heal_cl(s, hx_u, s->ally_erosion[hx_u] * pct);
+        }
+    } else {
+        s->cur_attack_huanxin_used = 0u;
+    }
+
     if (!is_summon && (sk_type == SK_NORMAL || sk_type == SK_ENH_NORMAL)) {
         astra_on_after_basic(p, s);
     }
@@ -1189,10 +1467,17 @@ static NOINLINE void on_ally_attack_finished(const __global GpuTeamParams* p, Gp
     refresh_dynamic_buffs(p, s);
 }
 
-static inline void begin_attack_tracking(GpuSimState* s) {
+static inline void begin_attack_tracking(const __global GpuTeamParams* p, GpuSimState* s) {
     s->astra_cur_is_basic = 0;
     s->astra_cur_basic_dmg = 0.0;
     s->astra_cur_hit_mask = 0;
+    s->cur_attack_hit_enemy_mask = 0u;
+    s->cur_attack_huanxin_used = 0u;
+    uint em = 0u;
+    for (uint t = 0; t < p->enemy_count; t++) {
+        if (s->enemy_entangle_by[t] >= 0) em |= (1u << t);
+    }
+    s->cur_attack_entangle_mask = em;
 }
 
 static inline int primary_enemy_index(const GpuSimState* s, int prefer_mark) {
@@ -1217,7 +1502,7 @@ static void ellen_try_e6_extra(const __global GpuTeamParams* p, GpuSimState* s) 
 }
 
 static NOINLINE void ellen_sharkboo_act(const __global GpuTeamParams* p, GpuSimState* s) {
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ELLEN, SK_FUA, 0);
     int primary = primary_enemy_index(s, 1);
     LiveStats st = compute_char_stats(p, s, U_ELLEN, 1);
@@ -1234,7 +1519,7 @@ static NOINLINE void ellen_sharkboo_act(const __global GpuTeamParams* p, GpuSimS
 
 static NOINLINE void ellen_cast_basic(const __global GpuTeamParams* p, GpuSimState* s, int is_zero_link) {
     gear_on_before_skill(p, s, U_ELLEN, SK_NORMAL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ELLEN, SK_NORMAL, 1);
     int primary = primary_enemy_index(s, 1);
     LiveStats st = compute_char_stats(p, s, U_ELLEN, 1);
@@ -1251,7 +1536,7 @@ static NOINLINE void ellen_cast_basic(const __global GpuTeamParams* p, GpuSimSta
 static NOINLINE void ellen_cast_skill(const __global GpuTeamParams* p, GpuSimState* s) {
     spend_sp(s, 1);
     gear_on_before_skill(p, s, U_ELLEN, SK_SKILL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     ellen_gain_charge(p, s, p->ellen_skill_charge);
     int primary = primary_enemy_index(s, 1);
     s->enemy_hunt_mark = primary;
@@ -1267,7 +1552,7 @@ static NOINLINE void ellen_cast_skill(const __global GpuTeamParams* p, GpuSimSta
 
 static NOINLINE void ellen_cast_eb(const __global GpuTeamParams* p, GpuSimState* s, int is_zero_link) {
     gear_on_before_skill(p, s, U_ELLEN, SK_ENH_NORMAL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ELLEN, SK_ENH_NORMAL, 1);
 
     uint consumed = 0;
@@ -1322,7 +1607,7 @@ static NOINLINE void ellen_cast_eb(const __global GpuTeamParams* p, GpuSimState*
 
 static NOINLINE void astra_cast_basic(const __global GpuTeamParams* p, GpuSimState* s) {
     gear_on_before_skill(p, s, U_ASTRA, SK_NORMAL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ASTRA, SK_NORMAL, 1);
     int primary = primary_enemy_index(s, 1);
     LiveStats st = compute_char_stats(p, s, U_ASTRA, 1);
@@ -1335,7 +1620,7 @@ static NOINLINE void astra_cast_basic(const __global GpuTeamParams* p, GpuSimSta
 
 static NOINLINE void astra_cast_eb(const __global GpuTeamParams* p, GpuSimState* s, int is_zero_link) {
     gear_on_before_skill(p, s, U_ASTRA, SK_ENH_NORMAL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ASTRA, SK_ENH_NORMAL, 1);
     LiveStats st = compute_char_stats(p, s, U_ASTRA, 1);
     for (uint t = 0; t < p->enemy_count; t++) {
@@ -1350,7 +1635,7 @@ static NOINLINE void astra_cast_eb(const __global GpuTeamParams* p, GpuSimState*
 
 static NOINLINE void astra_cast_dance(const __global GpuTeamParams* p, GpuSimState* s) {
     gear_on_before_skill(p, s, U_ASTRA, SK_NORMAL);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ASTRA, SK_NORMAL, 1);
     int primary = primary_enemy_index(s, 1);
     LiveStats st = compute_char_stats(p, s, U_ASTRA, 1);
@@ -1364,7 +1649,7 @@ static NOINLINE void astra_cast_dance(const __global GpuTeamParams* p, GpuSimSta
 
 static NOINLINE void ellen_cast_ult(const __global GpuTeamParams* p, GpuSimState* s) {
     gear_on_before_skill(p, s, U_ELLEN, SK_ULTRA);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ELLEN, SK_ULTRA, 1);
     LiveStats st = compute_char_stats(p, s, U_ELLEN, 1);
     for (uint t = 0; t < p->enemy_count; t++) {
@@ -1391,7 +1676,7 @@ static NOINLINE void ellen_cast_ult(const __global GpuTeamParams* p, GpuSimState
 
 static NOINLINE void astra_cast_ult(const __global GpuTeamParams* p, GpuSimState* s) {
     gear_on_before_skill(p, s, U_ASTRA, SK_ULTRA);
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, U_ASTRA, SK_ULTRA, 1);
     // 4.7.55 binary (`Avatar_Astra_00_Skill03_Phase02`): deploy Ult Field BEFORE Ult AoE damage
     s->astra_ult_turns = p->astra_ult_dur;
@@ -1447,7 +1732,7 @@ static NOINLINE void huohuo_cast_ult(const __global GpuTeamParams* p, GpuSimStat
 
 static NOINLINE void robins_servant_act(const __global GpuTeamParams* p, GpuSimState* s) {
     s->rb_cur_skill_unit = T_SERVANT;
-    begin_attack_tracking(s);
+    begin_attack_tracking(p, s);
     on_ally_attack_start(p, s, T_SERVANT, SK_MEMO, 1);
     LiveStats st = compute_servant_stats(p, s);
     for (uint t = 0; t < p->enemy_count; t++) {
@@ -1476,6 +1761,8 @@ static void robins_countdown_act(const __global GpuTeamParams* p, GpuSimState* s
         s->rb_member_count = 0;
         s->e1_recorded_damage = 0.0;
         s->lc20022_stacks = 0;
+        s->ally_erosion[T_SERVANT] = 0.0;
+        s->ally_huanxin[T_SERVANT] = 0u;
         s->unit_present[U_SERVANT] = 0;
         s->unit_present[U_COUNTDOWN] = 0;
         s->unit_present[U_ROBINS] = 1;
@@ -1545,6 +1832,7 @@ static void tick_turn_end(GpuSimState* s, int actor) {
         if (actor == U_ELLEN) {
             if (s->lc23066_wave_turns > 0) s->lc23066_wave_turns -= 1;
             tick_dec(&s->lc23066_hunt_turns, &s->lc23066_hunt_skip);
+            tick_dec(&s->lc24000_dmg_turns, &s->lc24000_dmg_skip);
         }
         if (actor == U_HUOHUO) {
             if (s->r125_rain_turns > 0) s->r125_rain_turns -= 1;
@@ -1563,7 +1851,7 @@ static NOINLINE void on_avatar_turn_end(const __global GpuTeamParams* p, GpuSimS
 }
 
 static void finish_pending_turn_end(const __global GpuTeamParams* p, GpuSimState* s) {
-    if (s->pending_actor >= 0) return;
+    if (s->pending_actor >= 0 || s->suspended_normal_actor >= 0) return;
     if (s->turn_action_done == 0 && s->pending_turn_end_owner < 0) return;
     s->turn_action_done = 0;
     if (s->pending_turn_end_owner >= 0) {
@@ -1627,6 +1915,108 @@ static NOINLINE void on_avatar_turn_start(const __global GpuTeamParams* p, GpuSi
     refresh_dynamic_buffs(p, s);
 }
 
+static void finish_enemy_turn_debuffs_cl(const __global GpuTeamParams* p, GpuSimState* s, int ei) {
+    if (s->enemy_atk_down_turns[ei] > 0u) s->enemy_atk_down_turns[ei] -= 1u;
+    if (s->enemy_imprison_spd[ei] != 0u) {
+        s->enemy_imprison_spd[ei] = 0u;
+        enemy_update_speed(s, ei, p->enemy_speed);
+    }
+}
+
+static NOINLINE void enemy_act_cl(const __global GpuTeamParams* p, GpuSimState* s, int ei) {
+    double max_t_mult = p->enemy_max_toughness / 40.0 + 0.5;
+    // 1. Settle Break DoTs at Turn Start BEFORE toughness recovery
+    for (int c = 0; c < 4; c++) {
+        int slot = ei * 4 + c;
+        if (s->enemy_wind_turns[slot] > 0u) {
+            double bv = BREAK_BASE_LV80 * 1.0 * (double)s->enemy_wind_stacks[slot];
+            apply_break_dot_hit(p, s, c, ei, EL_WIND, bv);
+            s->enemy_wind_turns[slot] -= 1u;
+            if (s->enemy_wind_turns[slot] == 0u) s->enemy_wind_stacks[slot] = 0u;
+        }
+    }
+    for (int c = 0; c < 4; c++) {
+        int slot = ei * 4 + c;
+        if (s->enemy_bleed_turns[slot] > 0u) {
+            double bv = BREAK_BASE_LV80 * 2.0 * max_t_mult;
+            apply_break_dot_hit(p, s, c, ei, EL_PHYSICAL, bv);
+            s->enemy_bleed_turns[slot] -= 1u;
+        }
+    }
+    for (int c = 0; c < 4; c++) {
+        int slot = ei * 4 + c;
+        if (s->enemy_burn_turns[slot] > 0u) {
+            double bv = BREAK_BASE_LV80 * 1.0;
+            apply_break_dot_hit(p, s, c, ei, EL_FIRE, bv);
+            s->enemy_burn_turns[slot] -= 1u;
+        }
+    }
+    for (int c = 0; c < 4; c++) {
+        int slot = ei * 4 + c;
+        if (s->enemy_shock_turns[slot] > 0u) {
+            double bv = BREAK_BASE_LV80 * 2.0;
+            apply_break_dot_hit(p, s, c, ei, EL_THUNDER, bv);
+            s->enemy_shock_turns[slot] -= 1u;
+        }
+    }
+
+    // 2. Ice Freeze: Freeze Additional DMG (NO toughness mult, broken 1.0), skip recovery & attack, 50% advance
+    if (s->enemy_frozen_by[ei] >= 0) {
+        int caster = s->enemy_frozen_by[ei];
+        s->enemy_frozen_by[ei] = -1;
+        apply_break_dot_hit(p, s, caster, ei, EL_ICE, BREAK_BASE_LV80 * 1.0);
+        finish_enemy_turn_debuffs_cl(p, s, ei);
+        s->enemy_pending_adv[ei] += 0.50;
+        return;
+    }
+
+    // 3. Quantum Entanglement: BEFORE toughness recovery (broken 1.0)
+    if (s->enemy_entangle_by[ei] >= 0) {
+        int caster = s->enemy_entangle_by[ei];
+        uint stacks = s->enemy_entangle_stacks[ei];
+        s->enemy_entangle_by[ei] = -1;
+        s->enemy_entangle_stacks[ei] = 0u;
+        double bv = BREAK_BASE_LV80 * 0.6 * (double)stacks * max_t_mult;
+        apply_break_dot_hit(p, s, caster, ei, EL_QUANTUM, bv);
+    }
+
+    // 4. Recover toughness
+    if (s->enemy_broken[ei] != 0u && p->enemy_max_toughness > 0.0) {
+        s->enemy_toughness[ei] = p->enemy_max_toughness;
+        s->enemy_broken[ei] = 0u;
+    }
+
+    // 5. Monster 4032050 【黑潮朽弓】 Skill01 【恶潮飞矢】 AoE Physical + 50% erosion + 10*(1+ERR) hit energy
+    if (p->enemy_preset == ENEMY_PRESET_4032050) {
+        double atk_mult = (s->enemy_atk_down_turns[ei] > 0u) ? 0.75 : 1.0;
+        double raw_dmg = p->enemy_base_atk * atk_mult * 2.5;
+        double def_denom = 200.0 + 10.0 * (double)p->enemy_level;
+        int n_tgts = (s->rb_servant_alive != 0u) ? 5 : 4;
+        for (int u = 0; u < n_tgts; u++) {
+            double ally_def = (u == T_SERVANT)
+                ? compute_servant_stats(p, s).defense
+                : compute_char_stats(p, s, u, 1).defense;
+            double def_mult = def_denom / (ally_def + def_denom);
+            double taken = raw_dmg * def_mult;
+            double hp_before = s->ally_hp[u];
+            double hp_after = hp_before - taken;
+            if (hp_after < 1.0) hp_after = 1.0;
+            double actual_lost = max_d(hp_before - hp_after, 0.0);
+            s->ally_hp[u] = hp_after;
+
+            double max_er = max_d(s->ally_max_hp[u] - hp_after, 0.0);
+            s->ally_erosion[u] = min_d(s->ally_erosion[u] + actual_lost * 0.5, max_er);
+            if (u < 4) {
+                add_energy(p, s, u, 10.0, 0);
+            }
+        }
+        refresh_dynamic_buffs(p, s);
+    }
+
+    // 6. Enemy turn end debuff ticks
+    finish_enemy_turn_debuffs_cl(p, s, ei);
+}
+
 static NOINLINE int step_to_next_event(const __global GpuTeamParams* p, GpuSimState* s) {
     if (s->finished != 0) return 0;
     if (s->pending_actor >= 0) return 1;
@@ -1640,6 +2030,20 @@ static NOINLINE int step_to_next_event(const __global GpuTeamParams* p, GpuSimSt
         s->turn_action_done = 0;
         s->active_turn_owner = ex;
         s->pending_actor = ex;
+        reset_global_per_turn_flags(s);
+        ensure_hunt_mark(s);
+        return 1;
+    }
+
+    // 1b. Resume a normal turn suspended before acting by a pre-action Ult Extra Turn (e.g. Huohuo turn -> Ellen Q -> Astra Extra -> Huohuo A)
+    if (s->suspended_normal_actor >= 0) {
+        int res = s->suspended_normal_actor;
+        s->suspended_normal_actor = -1;
+        s->is_extra_turn = 0;
+        s->turn_action_done = 0;
+        s->active_turn_owner = res;
+        s->pending_turn_end_owner = res;
+        s->pending_actor = res;
         reset_global_per_turn_flags(s);
         ensure_hunt_mark(s);
         return 1;
@@ -1662,16 +2066,32 @@ static NOINLINE int step_to_next_event(const __global GpuTeamParams* p, GpuSimSt
     }
 
     for (int guard = 0; guard < 100; guard++) {
-        // Peek next active unit (stable tiebreak by index 0..6 matching Rust insertion order!)
+        // Peek next active unit in exact Rust insertion order: Avatars (0..3) -> Enemies (0..N) -> Sharkboo/Servant/Countdown (4..6)!
         int best_u = -1;
+        int best_e = -1;
         double best_av = 1e30;
-        for (int u = 0; u < 7; u++) {
+        for (int u = 0; u < 4; u++) {
             if (s->unit_present[u] == 1 && s->unit_av[u] < best_av) {
                 best_av = s->unit_av[u];
                 best_u = u;
+                best_e = -1;
             }
         }
-        if (best_u < 0) { s->finished = 1; return 0; }
+        for (uint ei = 0; ei < p->enemy_count; ei++) {
+            if (s->enemy_present[ei] == 1u && s->enemy_av[ei] < best_av) {
+                best_av = s->enemy_av[ei];
+                best_u = -1;
+                best_e = (int)ei;
+            }
+        }
+        for (int u = 4; u < 7; u++) {
+            if (s->unit_present[u] == 1 && s->unit_av[u] < best_av) {
+                best_av = s->unit_av[u];
+                best_u = u;
+                best_e = -1;
+            }
+        }
+        if (best_u < 0 && best_e < 0) { s->finished = 1; return 0; }
         if (s->total_av + best_av > p->max_av + 1e-9) {
             s->total_av = p->max_av;
             s->finished = 1;
@@ -1685,9 +2105,20 @@ static NOINLINE int step_to_next_event(const __global GpuTeamParams* p, GpuSimSt
                 s->unit_av[u] = nv > 0.0 ? nv : 0.0;
             }
         }
+        for (uint ei = 0; ei < p->enemy_count; ei++) {
+            if (s->enemy_present[ei] == 1u) {
+                double nv = s->enemy_av[ei] - dt;
+                s->enemy_av[ei] = nv > 0.0 ? nv : 0.0;
+            }
+        }
         s->total_av += dt;
 
-        if (best_u < 4) {
+        if (best_e >= 0) {
+            reset_global_per_turn_flags(s);
+            enemy_act_cl(p, s, best_e);
+            enemy_finish_turn(s, best_e);
+            return 1;
+        } else if (best_u < 4) {
             s->is_extra_turn = 0;
             s->turn_action_done = 0;
             s->active_turn_owner = best_u;
@@ -1756,6 +2187,11 @@ static NOINLINE int execute_player_action(const __global GpuTeamParams* p, GpuSi
             if (s->rb_servant_alive == 0) {
                 s->rb_servant_alive = 1;
                 s->rb_member_count = 1;
+                LiveStats sv0 = compute_servant_stats(p, s);
+                s->ally_max_hp[T_SERVANT] = sv0.hp;
+                s->ally_hp[T_SERVANT] = sv0.hp;
+                s->ally_erosion[T_SERVANT] = 0.0;
+                s->ally_huanxin[T_SERVANT] = 0u;
                 add_energy(p, s, U_ROBINS, 20.0, 0);
                 if (p->lc_id[U_ROBINS] == 20021 && s->lc20021_used == 0) {
                     s->lc20021_used = 1;
@@ -1763,6 +2199,8 @@ static NOINLINE int execute_player_action(const __global GpuTeamParams* p, GpuSi
                     add_energy(p, s, U_ROBINS, p->lc_p[U_ROBINS * 4 + 1], 0);
                 }
             } else {
+                double sv_heal = s->ally_max_hp[T_SERVANT] * p->rb_sk_heal_pct;
+                apply_ally_heal_cl(s, T_SERVANT, sv_heal);
                 on_heal_event(p, s, U_ROBINS, T_SERVANT);
                 robins_add_hyper(p, s, U_ROBINS, 6.0, 1);
             }
@@ -1770,7 +2208,7 @@ static NOINLINE int execute_player_action(const __global GpuTeamParams* p, GpuSi
             gear_on_after_skill(p, s, U_ROBINS, SK_SKILL);
         } else {
             gear_on_before_skill(p, s, U_ROBINS, SK_NORMAL);
-            begin_attack_tracking(s);
+            begin_attack_tracking(p, s);
             on_ally_attack_start(p, s, U_ROBINS, SK_NORMAL, 1);
             int primary = primary_enemy_index(s, 1);
             LiveStats st = compute_char_stats(p, s, U_ROBINS, 1);
@@ -1786,10 +2224,15 @@ static NOINLINE int execute_player_action(const __global GpuTeamParams* p, GpuSi
             gear_on_before_skill(p, s, U_HUOHUO, SK_SKILL);
             int targets[3] = {U_ASTRA, U_ROBINS, U_HUOHUO};
             for (int k = 0; k < 3; k++) {
-                on_heal_event(p, s, U_HUOHUO, targets[k]);
+                int tgt = targets[k];
+                double amt = (tgt == U_ROBINS)
+                    ? huohuo_calc_heal_cl(p, s, tgt, p->hh_sk_main_pct, p->hh_sk_main_flat)
+                    : huohuo_calc_heal_cl(p, s, tgt, p->hh_sk_adj_pct, p->hh_sk_adj_flat);
+                apply_ally_heal_cl(s, tgt, amt);
+                on_heal_event(p, s, U_HUOHUO, tgt);
                 if (p->rank[U_HUOHUO] >= 6) {
-                    s->hh_e6_turns[targets[k]] = 2;
-                    s->hh_e6_skip[targets[k]] = (s->active_turn_owner == targets[k]) ? 1 : 0;
+                    s->hh_e6_turns[tgt] = 2;
+                    s->hh_e6_skip[tgt] = (s->active_turn_owner == tgt) ? 1 : 0;
                 }
             }
             s->hh_dp_turns = p->hh_dp_dur;
@@ -1797,7 +2240,7 @@ static NOINLINE int execute_player_action(const __global GpuTeamParams* p, GpuSi
             gear_on_after_skill(p, s, U_HUOHUO, SK_SKILL);
         } else {
             gear_on_before_skill(p, s, U_HUOHUO, SK_NORMAL);
-            begin_attack_tracking(s);
+            begin_attack_tracking(p, s);
             on_ally_attack_start(p, s, U_HUOHUO, SK_NORMAL, 1);
             int primary = primary_enemy_index(s, 1);
             LiveStats st = compute_char_stats(p, s, U_HUOHUO, 1);
@@ -1837,6 +2280,10 @@ static NOINLINE int execute_ultimate(const __global GpuTeamParams* p, GpuSimStat
     else if (cid == U_ROBINS) robins_cast_ult(p, s, tgt);
     else if (cid == U_HUOHUO) huohuo_cast_ult(p, s);
     s->rb_cur_skill_unit = -1;
+    if (s->is_extra_turn == 0 && s->extra_len > 0 && s->pending_actor >= 0) {
+        s->suspended_normal_actor = s->pending_actor;
+        s->pending_actor = -1;
+    }
     refresh_dynamic_buffs(p, s);
     return 1;
 }
@@ -1938,6 +2385,7 @@ static ulong compute_dedup_hash(const GpuSimState* s) {
             | ((ulong)s->is_extra_turn << 13)
             | ((ulong)s->extra_len << 14)
             | ((ulong)s->in_normal_turn_action << 18)
+            | ((ulong)(s->suspended_normal_actor + 2) << 20)
     );
     for (int i = 0; i < 4; i++) {
         h = mix64(h, (ulong)(uint)(s->energy[i] / 6.0));
@@ -1954,8 +2402,21 @@ static ulong compute_dedup_hash(const GpuSimState* s) {
             | ((ulong)s->lc23067_echo_turns << 24)
             | ((ulong)s->lc23063_new_voice_turns << 28)
             | ((ulong)s->lc24000_stacks << 32)
+            | ((ulong)s->lc24000_dmg_turns << 36)
+            | ((ulong)s->lc24000_dmg_skip << 40)
     );
     h = mix64(h, (ulong)(uint)(s->e1_recorded_damage / 1500000.0));
+    ulong hx_er_bits = 0UL;
+    for (int u = 0; u < 5; u++) {
+        if (s->ally_huanxin[u] != 0u) hx_er_bits |= (1UL << u);
+        if (s->ally_erosion[u] > 1e-9) hx_er_bits |= (1UL << (5 + u));
+    }
+    ulong en_bits = ((ulong)(s->enemy_broken[0] != 0u ? 1u : 0u))
+        | ((ulong)(s->enemy_frozen_by[0] >= 0 ? 1u : 0u) << 1)
+        | ((ulong)(s->enemy_entangle_stacks[0] & 7u) << 2)
+        | ((ulong)(uint)(s->enemy_av[0] * 1.5) << 8)
+        | (hx_er_bits << 24);
+    h = mix64(h, en_bits);
     return h;
 }
 
@@ -2005,17 +2466,22 @@ static int is_op_sensible(const __global GpuTeamParams* p, const GpuSimState* s,
     else if (op == OP_ULT_HUOHUO) cid = U_HUOHUO;
     if (!can_cast_ult(p, s, cid)) return 0;
 
-    // Skip clearly wasteful self-advance Ult BEFORE acting on caster's own turn
+    // Skip clearly wasteful self-advance Ult BEFORE acting on caster's own active normal turn
+    // (allow during Extra Turns even when suspended_normal_actor == cid so Beam can deploy Ult Field / avoid energy overcap!)
     int has_adv = (p->lc_id[cid] == 21018 || p->lc_id[cid] == 23067 || (p->relic_mask[cid] & (1u << 1)) != 0) ? 1 : 0;
     if (rem > 15.0 && has_adv && s->active_turn_owner == cid && s->is_extra_turn == 0 && s->turn_action_done == 0) {
         return 0;
     }
     if (op == OP_ULT_ROBINS_ELLEN) {
-        if (rem > 15.0 && s->active_turn_owner == U_ELLEN && s->turn_action_done == 0) return 0;
+        int el_unacted = ((s->active_turn_owner == U_ELLEN && s->is_extra_turn == 0 && s->turn_action_done == 0)
+            || s->suspended_normal_actor == U_ELLEN) ? 1 : 0;
+        if (rem > 15.0 && el_unacted) return 0;
         return 1;
     }
     if (op == OP_ULT_ROBINS_ASTRA) {
-        if (rem > 15.0 && s->active_turn_owner == U_ASTRA && s->turn_action_done == 0) return 0;
+        int as_unacted = ((s->active_turn_owner == U_ASTRA && s->is_extra_turn == 0 && s->turn_action_done == 0)
+            || s->suspended_normal_actor == U_ASTRA) ? 1 : 0;
+        if (rem > 15.0 && as_unacted) return 0;
         return 1;
     }
     return 1;
@@ -2181,21 +2647,23 @@ __kernel void rollout_perturb_batch(
 }
 
 // ============================================================================
-// FiLM-ResMLP Policy + Value Neural Network OpenCL Kernels (HSRNN001)
+// FiLM-ResMLP Policy + Value Neural Network OpenCL Kernels (HSRNN002)
 // Exact parity with src/nn.rs & nn/model.py!
 // ============================================================================
 
-#define NN_STATE_DIM 112
+#define NN_STATE_DIM 176
+#define NN_STATE_F4 44
+#define NN_LEGAL_MASK_OFF 168
 #define NN_H 256
 #define NN_HH 128
-#define NN_BLOCKS 3
+#define NN_BLOCKS 4
 #define NN_LN_EPS 1e-5f
 
 #define S_OFF_FC1_W 0
-#define S_OFF_FC1_B 28672
-#define S_OFF_LN1_G 28928
-#define S_OFF_LN1_B 29184
-#define S_OFF_BLOCKS 29440
+#define S_OFF_FC1_B 45056
+#define S_OFF_LN1_G 45312
+#define S_OFF_LN1_B 45568
+#define S_OFF_BLOCKS 45824
 
 #define BLK_FC1_W 0
 #define BLK_FC1_B 65536
@@ -2205,14 +2673,14 @@ __kernel void rollout_perturb_batch(
 #define BLK_FC2_B 131840
 #define BLK_STRIDE 132096
 
-#define S_OFF_VAL_FC1_W 425728
-#define S_OFF_VAL_FC1_B 458496
-#define S_OFF_VAL_FC2_W 458624
-#define S_OFF_POL_FC1_W 458752
-#define S_OFF_POL_FC1_B 491520
-#define S_OFF_POL_FC2_W 491648
-#define S_OFF_POL_FC2_B 492672
-#define S_OFF_VAL_FC2_B 492680
+#define S_OFF_VAL_FC1_W 574208
+#define S_OFF_VAL_FC1_B 606976
+#define S_OFF_VAL_FC2_W 607104
+#define S_OFF_POL_FC1_W 607232
+#define S_OFF_POL_FC1_B 640000
+#define S_OFF_POL_FC2_W 640128
+#define S_OFF_POL_FC2_B 641152
+#define S_OFF_VAL_FC2_B 641160
 
 static inline float nn_silu(float x) {
     return x / (1.0f + exp(-x));
@@ -2332,8 +2800,81 @@ static void extract_state_features_cl(
     f[102] = (float)s->r114_spd_turns[0] / 2.0f;
     f[103] = (float)s->r121_cd_stacks[0] / 2.0f;
 
+    // ── HSRNN002 Dynamic Enemy, Survival, Erosion/Huanxin, LC24000 & Preemption State (104..149) ──
+    int ec = (int)(p->enemy_count > 0u ? p->enemy_count : 1u);
+    if (ec > 5) ec = 5;
+    double max_t = max_d(p->enemy_max_toughness, 1.0);
+    f[104] = (s->enemy_present[0] != 0u) ? (float)(clamp_d(s->enemy_av[0], 0.0, 200.0) / 100.0) : 2.0f;
+    f[105] = (float)(s->enemy_spd[0] / 300.0);
+    f[106] = (s->enemy_present[0] != 0u) ? 1.0f : 0.0f;
+    double min_en_av = 200.0;
+    double sum_tough_ratio = 0.0;
+    uint alive_en = 0u;
+    uint ctrl_en = 0u;
+    for (int e = 0; e < ec; e++) {
+        if (s->enemy_present[e] != 0u) {
+            alive_en += 1u;
+            if (s->enemy_av[e] < min_en_av) min_en_av = s->enemy_av[e];
+        }
+        sum_tough_ratio += clamp_d(s->enemy_toughness[e] / max_t, 0.0, 1.0);
+        if (s->enemy_frozen_by[e] >= 0 || s->enemy_entangle_by[e] >= 0) ctrl_en += 1u;
+    }
+    f[107] = (float)(clamp_d(min_en_av, 0.0, 200.0) / 100.0);
+    f[108] = (float)(sum_tough_ratio / (double)ec);
+    f[109] = (float)alive_en / (float)ec;
+    f[110] = (s->enemy_frozen_by[0] >= 0) ? 1.0f : 0.0f;
+    f[111] = (s->enemy_entangle_by[0] >= 0) ? 1.0f : 0.0f;
+    uint ent_st = s->enemy_entangle_stacks[0] < 5u ? s->enemy_entangle_stacks[0] : 5u;
+    uint atk_dn = s->enemy_atk_down_turns[0] < 2u ? s->enemy_atk_down_turns[0] : 2u;
+    f[112] = (float)ent_st / 5.0f;
+    f[113] = (float)atk_dn / 2.0f;
+    int wind0 = 0;
+    int other_dot0 = 0;
+    for (int c = 0; c < 4; c++) {
+        if (s->enemy_wind_turns[c] > 0u) wind0 = 1;
+        if (s->enemy_bleed_turns[c] > 0u || s->enemy_burn_turns[c] > 0u || s->enemy_shock_turns[c] > 0u) other_dot0 = 1;
+    }
+    f[114] = wind0 ? 1.0f : 0.0f;
+    f[115] = other_dot0 ? 1.0f : 0.0f;
+    f[116] = (s->enemy_imprison_spd[0] != 0u) ? 1.0f : 0.0f;
+    f[117] = (float)ctrl_en / (float)ec;
+
+    int any_erosion = 0;
+    double min_hp_ratio = 1.0;
+    for (int u = 0; u < 5; u++) {
+        double mhp = s->ally_max_hp[u];
+        double hp_r = (mhp > 1.0) ? clamp_d(s->ally_hp[u] / mhp, 0.0, 1.0) : 1.0;
+        double er_r = (mhp > 1.0) ? clamp_d(s->ally_erosion[u] / mhp, 0.0, 1.0) : 0.0;
+        f[118 + u] = (float)hp_r;
+        f[123 + u] = (float)er_r;
+        f[128 + u] = (s->ally_huanxin[u] != 0u) ? 1.0f : 0.0f;
+        if (s->ally_erosion[u] > 1e-6) any_erosion = 1;
+        if ((u < 4 || s->rb_servant_alive != 0u) && mhp > 1.0 && hp_r < min_hp_ratio) {
+            min_hp_ratio = hp_r;
+        }
+    }
+    f[133] = any_erosion ? 1.0f : 0.0f;
+    f[134] = (float)min_hp_ratio;
+    f[135] = (min_hp_ratio < 0.5) ? 1.0f : 0.0f;
+    uint lc24_t = s->lc24000_dmg_turns < 2u ? s->lc24000_dmg_turns : 2u;
+    f[136] = (float)lc24_t / 2.0f;
+    f[137] = (s->lc24000_dmg_skip != 0u) ? 1.0f : 0.0f;
+
+    if (s->suspended_normal_actor >= 0 && s->suspended_normal_actor < 4) {
+        f[138 + s->suspended_normal_actor] = 1.0f;
+    } else {
+        f[142] = 1.0f;
+    }
+    if (s->extra_len > 0u && s->extra_queue[0] < 4u) {
+        f[143 + s->extra_queue[0]] = 1.0f;
+    } else {
+        f[147] = 1.0f;
+    }
+    f[148] = (s->cur_attack_huanxin_used != 0u) ? 1.0f : 0.0f;
+    // f[149..168]: 19 zero-padded reserved slots for future boss dynamics
+
     for (int op = 0; op < NUM_OPS; op++) {
-        f[104 + op] = (mask[op] != 0u) ? 1.0f : 0.0f;
+        f[NN_LEGAL_MASK_OFF + op] = (mask[op] != 0u) ? 1.0f : 0.0f;
     }
 }
 
@@ -2349,12 +2890,12 @@ static void nn_forward_cl(
     float4 x4[64];
     float4 h4[64];
 
-    // Pack 112 input features into 28 float4s in h4
-    for (int k = 0; k < 28; k++) {
+    // Pack 176 input features into 44 float4s in h4
+    for (int k = 0; k < NN_STATE_F4; k++) {
         h4[k] = (float4)(state_f[k * 4 + 0], state_f[k * 4 + 1], state_f[k * 4 + 2], state_f[k * 4 + 3]);
     }
 
-    // StateEncoder fc1: 112 -> 256 + bias + film_bias0
+    // StateEncoder fc1: 176 -> 256 + bias + film_bias0
     const __global float4* w_sfc1 = (const __global float4*)(nn_w + S_OFF_FC1_W);
     const __global float* b_sfc1 = nn_w + S_OFF_FC1_B;
     for (int o = 0; o < 256; o += 4) {
@@ -2362,11 +2903,11 @@ static void nn_forward_cl(
         float4 a1 = (float4)(0.0f);
         float4 a2 = (float4)(0.0f);
         float4 a3 = (float4)(0.0f);
-        const __global float4* r0 = w_sfc1 + (o + 0) * 28;
-        const __global float4* r1 = w_sfc1 + (o + 1) * 28;
-        const __global float4* r2 = w_sfc1 + (o + 2) * 28;
-        const __global float4* r3 = w_sfc1 + (o + 3) * 28;
-        for (int k = 0; k < 28; k++) {
+        const __global float4* r0 = w_sfc1 + (o + 0) * NN_STATE_F4;
+        const __global float4* r1 = w_sfc1 + (o + 1) * NN_STATE_F4;
+        const __global float4* r2 = w_sfc1 + (o + 2) * NN_STATE_F4;
+        const __global float4* r3 = w_sfc1 + (o + 3) * NN_STATE_F4;
+        for (int k = 0; k < NN_STATE_F4; k++) {
             float4 xv = h4[k];
             a0 = fma(r0[k], xv, a0);
             a1 = fma(r1[k], xv, a1);

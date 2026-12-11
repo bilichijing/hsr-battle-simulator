@@ -46,9 +46,12 @@ pub const HUOHUO_LEGAL_LCS: &[&str] = &[
 ];
 
 // Strict substat effective roll limits requested by user:
-// - Per-character total effective rolls across 6 pieces <= 40
+// - Ellen (1514): total effective rolls {ATK%, ATK_FLAT, SPD, CR, CD} <= 45
+//                 AND offensive rolls {ATK%, ATK_FLAT, CR, CD} <= 40
+// - Teammates (Astra / RobinS / Huohuo): total effective rolls <= 40
 // - Any single effective substat total count across 6 pieces <= 20
-pub const BUDGET_ELLEN: u32 = 40;
+pub const BUDGET_ELLEN: u32 = 45;
+pub const BUDGET_ELLEN_OFFENSIVE: u32 = 40;
 pub const BUDGET_ASTRA: u32 = 40;
 pub const BUDGET_ROBINS: u32 = 40;
 pub const BUDGET_HUOHUO: u32 = 40;
@@ -200,8 +203,8 @@ fn forbidden_sub_for(slot: u32, main_id: u32) -> Option<u32> {
 /// (so dead rolls never accidentally contribute effective stats!).
 fn dead_pool_for_char(avatar_id: u32, planar_set: u32) -> Vec<u32> {
     match avatar_id {
-        // Ellen: HP/DEF/EHR/ERES give zero damage/speed/energy (avoid ATK_FLAT & BE too!)
-        1514 => vec![SUB_DEF_FLAT, SUB_DEF_PCT, SUB_EHR, SUB_ERES, SUB_HP_FLAT, SUB_HP_PCT],
+        // Ellen: strictly pure dead fillers {DEF_FLAT, DEF%, EHR, BE} (zero HP/ATK/ERES leakage)
+        1514 => vec![SUB_DEF_FLAT, SUB_DEF_PCT, SUB_EHR, SUB_BE],
         // Astra: HP/DEF/EHR (+ ERES unless Keel 310) give zero damage/transfer/speed
         1515 => {
             let mut v = vec![SUB_DEF_FLAT, SUB_DEF_PCT, SUB_EHR, SUB_HP_FLAT, SUB_HP_PCT];
@@ -229,6 +232,20 @@ fn dead_pool_for_char(avatar_id: u32, planar_set: u32) -> Vec<u32> {
             v
         }
         _ => vec![SUB_DEF_FLAT, SUB_DEF_PCT, SUB_EHR, SUB_BE, SUB_HP_FLAT, SUB_ATK_FLAT],
+    }
+}
+
+/// Offensive (non-SPD) effective substat IDs for Ellen (1514), strictly capped at `<= 40`.
+pub fn ellen_offensive_sub_ids() -> Vec<u32> {
+    vec![SUB_CR, SUB_CD, SUB_ATK_PCT, SUB_ATK_FLAT]
+}
+
+/// Per-character maximum total effective substat rolls across 6 pieces (45 for Ellen, 40 for teammates).
+pub fn max_effective_budget_for_char(avatar_id: u32) -> u32 {
+    if avatar_id == 1514 {
+        BUDGET_ELLEN
+    } else {
+        40
     }
 }
 
@@ -378,6 +395,40 @@ pub fn build_legal_relics(
         }
     }
 
+    // Phase 1b: Rebalance upgrades so any 4-effective-substat piece (0 dead slots) reaches upgrades_left == 0
+    // by shifting upgrades from <4-effective-substat pieces (which have dead slots to absorb leftover upgrades!),
+    // preventing Phase 2 from ever converting an effective substat into a dead filler!
+    loop {
+        let mut shifted = false;
+        for i in 0..6 {
+            if piece_subs[i].len() < 4 || upgrades_left[i] == 0 {
+                continue;
+            }
+            'donor: for j in 0..6 {
+                if i == j || piece_subs[j].len() >= 4 {
+                    continue;
+                }
+                for si in 0..piece_subs[i].len() {
+                    let (sub_id, cnt_i) = piece_subs[i][si];
+                    if cnt_i >= 6 {
+                        continue;
+                    }
+                    if let Some(sj) = piece_subs[j].iter().position(|&(s, c)| s == sub_id && c > 1) {
+                        piece_subs[j][sj].1 -= 1;
+                        upgrades_left[j] += 1;
+                        piece_subs[i][si].1 += 1;
+                        upgrades_left[i] -= 1;
+                        shifted = true;
+                        break 'donor;
+                    }
+                }
+            }
+        }
+        if !shifted {
+            break;
+        }
+    }
+
     // Phase 2: Fill remaining substat slots to 4 distinct substats using ONLY character-specific pure dead stats!
     let dead_pool = dead_pool_for_char(avatar_id, lo.planar_set);
     for i in 0..6 {
@@ -477,6 +528,20 @@ pub fn build_legal_relics(
         total_eff,
         max_effective_budget
     );
+    if avatar_id == 1514 {
+        let off_ids = ellen_offensive_sub_ids();
+        let off_eff: u32 = eff_counts
+            .iter()
+            .filter(|(s, _)| off_ids.contains(s))
+            .map(|(_, &c)| c)
+            .sum();
+        assert!(
+            off_eff <= BUDGET_ELLEN_OFFENSIVE,
+            "Ellen exceeded offensive effective budget (ATK/CR/CD): {} > {}",
+            off_eff,
+            BUDGET_ELLEN_OFFENSIVE
+        );
+    }
     for (s, c) in &eff_counts {
         assert!(
             *c <= MAX_SINGLE_EFF_SUB,
@@ -515,7 +580,7 @@ pub fn build_legal_relics(
 }
 
 /// Compute desired effective substat rolls for each character within their strict budget
-/// (total effective rolls <= 40 AND every single effective substat <= 20).
+/// (Ellen: total effective <= 45 AND offensive ATK/CR/CD <= 40; teammates: total <= 40; single <= 20).
 fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u32, u32)>, u32) {
     match cid {
         ID_ELLEN => {
@@ -533,9 +598,12 @@ fn desired_subs_for_char(gd: &GameData, cid: &str, lo: &CharLoadout) -> (Vec<(u3
                 base_cr += 0.08;
             }
             let cr_needed = ((1.00 - base_cr).max(0.0) / 0.02916).round() as u32;
-            let rem_after_spd = BUDGET_ELLEN.saturating_sub(spd);
-            let cr = cr_needed.min(MAX_SINGLE_EFF_SUB).min(rem_after_spd);
-            let rem = rem_after_spd.saturating_sub(cr);
+            // Dual Ellen cap: total (ATK/SPD/CR/CD) <= 45 AND offensive (ATK/CR/CD) <= 40!
+            let off_budget = BUDGET_ELLEN
+                .saturating_sub(spd)
+                .min(BUDGET_ELLEN_OFFENSIVE);
+            let cr = cr_needed.min(MAX_SINGLE_EFF_SUB).min(off_budget);
+            let rem = off_budget.saturating_sub(cr);
             // Since CD is capped at 20, prioritize CD up to 20 then put leftover into ATK% (or shift extra into ATK%)
             let (cd, atk_pct) = match lo.stat_bias {
                 0 => {
@@ -975,10 +1043,18 @@ fn state_dedup_key(sim: &BattleSim) -> (i64, i32, u32, i32, i32, i32, i32, u32) 
     } else {
         0u32
     };
-    let packed_meta = (sim.robins.hyper_value.round() as u32) * 100000
-        + sim.ellen.e6_hunt_stacks.min(9) * 10000
-        + sim.ellen.charge_points.min(9) * 1000
-        + sim.ellen.a4_pull_count_this_cycle.min(3) * 100
+    let susp_code: u32 = match sim.suspended_normal_actor.as_deref() {
+        Some(ID_ELLEN) => 1,
+        Some(ID_ASTRA) => 2,
+        Some(ID_ROBINS) => 3,
+        Some(ID_HUOHUO) => 4,
+        _ => 0,
+    };
+    let packed_meta = (sim.robins.hyper_value.round() as u32) * 1000000
+        + sim.ellen.e6_hunt_stacks.min(9) * 100000
+        + sim.ellen.charge_points.min(9) * 10000
+        + sim.ellen.a4_pull_count_this_cycle.min(3) * 1000
+        + susp_code * 100
         + pend_end_ellen * 40
         + (if sim.turn_action_done { 10 } else { 0 })
         + (sim.pending_extra_turns.len() as u32).min(9);
@@ -1024,18 +1100,20 @@ fn expand_ult_branches(node: &BeamNode, depth: usize, out: &mut Vec<BeamNode>) {
             continue;
         }
         if cid == ID_ROBINS {
-            // Try pulling Ellen (allowed when not Ellen's pre-action turn; post-action buffers via ReduceActionDelay!)
-            if sim.active_turn_owner.as_deref() != Some(ID_ELLEN)
-                || sim.turn_action_done
-                || rem_av <= 15.0
-            {
+            // Try pulling Ellen (allowed when not Ellen's unacted normal turn; post-action buffers via ReduceActionDelay!)
+            let ellen_unacted = (sim.active_turn_owner.as_deref() == Some(ID_ELLEN)
+                && !sim.is_extra_turn
+                && !sim.turn_action_done)
+                || sim.suspended_normal_actor.as_deref() == Some(ID_ELLEN);
+            if !ellen_unacted || rem_av <= 15.0 {
                 ult_candidates.push((ID_ROBINS.to_string(), Some(ID_ELLEN.to_string())));
             }
             // Also allow pulling Astra (aligned with GPU Beam Search; Beam decides if worth 【特邀嘉宾】 tradeoff!)
-            if sim.active_turn_owner.as_deref() != Some(ID_ASTRA)
-                || sim.turn_action_done
-                || rem_av <= 15.0
-            {
+            let astra_unacted = (sim.active_turn_owner.as_deref() == Some(ID_ASTRA)
+                && !sim.is_extra_turn
+                && !sim.turn_action_done)
+                || sim.suspended_normal_actor.as_deref() == Some(ID_ASTRA);
+            if !astra_unacted || rem_av <= 15.0 {
                 ult_candidates.push((ID_ROBINS.to_string(), Some(ID_ASTRA.to_string())));
             }
         } else {
@@ -1123,7 +1201,7 @@ fn seed_auto_trajectory(
     while !sim.finished && guard < 1500 {
         guard += 1;
         drain(&mut sim, &mut ops);
-        let (actor, kind) = match sim.step_to_next_event() {
+        let (_actor, kind) = match sim.step_to_next_event() {
             Some(ev) => {
                 ops.push(CombatOp::StepEvent);
                 ev
@@ -1132,11 +1210,13 @@ fn seed_auto_trajectory(
         };
         if kind == crate::av::UnitKind::Avatar {
             drain(&mut sim, &mut ops);
-            let choice = sim.ai_pick_action(&actor);
-            if sim.execute_player_action(choice).is_ok() {
-                ops.push(CombatOp::Act(choice));
+            if let Some((cur_actor, crate::av::UnitKind::Avatar)) = sim.pending_actor.clone() {
+                let choice = sim.ai_pick_action(&cur_actor);
+                if sim.execute_player_action(choice).is_ok() {
+                    ops.push(CombatOp::Act(choice));
+                }
+                drain(&mut sim, &mut ops);
             }
-            drain(&mut sim, &mut ops);
         } else {
             drain(&mut sim, &mut ops);
         }
@@ -1639,6 +1719,27 @@ pub fn beam_search_combat(
 
                     for ts_node in turn_start_nodes {
                         if !ts_seen.insert(state_dedup_key(&ts_node.sim)) {
+                            continue;
+                        }
+                        // If a pre-action Ult queued an Extra Turn and suspended `actor`,
+                        // keep this branch in `next_frontier` so the next `StepEvent` enters the Extra Turn!
+                        if ts_node.sim.pending_actor.is_none() {
+                            if ts_node.sim.finished {
+                                let replace = finished_best
+                                    .as_ref()
+                                    .map(|fb| ts_node.sim.total_damage > fb.sim.total_damage)
+                                    .unwrap_or(true);
+                                if replace {
+                                    finished_best = Some(ts_node);
+                                }
+                            } else if ts_node.sim.total_av >= target_av - 1e-9 {
+                                let nb = ((ts_node.sim.total_av / bucket_size).floor() as usize)
+                                    .min(num_buckets - 1)
+                                    .max(b + 1);
+                                buckets[nb].push(ts_node);
+                            } else {
+                                next_frontier.push(ts_node);
+                            }
                             continue;
                         }
                         for &choice in &choices {
@@ -2526,7 +2627,7 @@ fn coordinate_descent_loadout(
                 }
             }
         }
-        for spd in (0..=20u32).step_by(2) {
+        for spd in [0u32, 2, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20] {
             let mut cand = team.clone();
             cand.ellen.spd_rolls = spd;
             let sc = eval_loadout(gd, base_freesr, base_cfg, &cand);
@@ -2875,8 +2976,8 @@ pub fn run_full_optimization_with_options(
         ellen_constraint, astra_constraint, robins_constraint, huohuo_constraint, opts.allow_quantum_ellen, opts.allow_qpq
     );
     println!(
-        "Relic Budget: 5* Lv15 legal mid-rolls (step=count), eff <= {}/{}/{}/{}",
-        BUDGET_ELLEN, BUDGET_ASTRA, BUDGET_ROBINS, BUDGET_HUOHUO
+        "Relic Budget: 5* Lv15 legal mid-rolls (step=count), Ellen eff <= {} (ATK/CR/CD <= {}), teammates <= {}/{}/{}",
+        BUDGET_ELLEN, BUDGET_ELLEN_OFFENSIVE, BUDGET_ASTRA, BUDGET_ROBINS, BUDGET_HUOHUO
     );
     println!("=========================================================================");
     if opts.use_gpu {
@@ -3507,7 +3608,9 @@ pub fn run_full_optimization_with_options(
 }
 
 /// Generate diverse strictly-legal perturbed team configs (varying eidolons, LCs, relics/speeds,
-/// QPQ modes, and 1–5 target counts) for cross-loadout NN training generalization.
+/// QPQ modes, dual enemy presets `4032050` & `dummy`, 1–5 targets, plus 30% light environment
+/// domain randomization over toughness, speed, max_av, and weakness/resistance) for cross-loadout
+/// and cross-boss NN generalization.
 pub fn generate_synthetic_configs(
     gd: &GameData,
     base_freesr: &FreesrRoot,
@@ -3534,22 +3637,26 @@ pub fn generate_synthetic_configs(
         ("20022", 5),
     ];
     let hh_lcs: &[(&str, u32)] = &[
+        ("21000", 5),
+        ("21000", 5),
         ("21021", 5),
         ("21007", 5),
         ("21055", 5),
         ("20015", 5),
-        ("21000", 5),
     ];
 
-    let ellen_outer = [134u32, 134, 110, 108];
-    let ellen_planar = [318u32, 301, 311];
+    let ellen_outer = [134u32, 134, 108, 108, 110];
+    let ellen_planar = [318u32, 318, 301, 311];
     let astra_outer = [110u32, 110, 114];
-    let astra_planar = [308u32, 317, 323];
+    let astra_planar = [308u32, 308, 317, 323];
     let rb_outer = [127u32, 127, 110];
-    let rb_planar = [323u32, 308, 317];
-    let hh_outer = [125u32, 110, 114];
-    let hh_planar = [317u32, 308, 323];
+    let rb_planar = [323u32, 302, 302, 308, 317];
+    let hh_outer = [125u32, 125, 110, 114];
+    let hh_planar = [308u32, 308, 317, 323];
     let enemy_counts = [1usize, 1, 1, 1, 1, 2, 3, 3, 5];
+    let dr_toughness = [30.0f64, 45.0, 60.0, 90.0, 120.0];
+    let dr_speeds = [158.4f64, 175.0, 190.0, 204.6, 220.0, 240.0];
+    let dr_max_avs = [150.0f64, 225.0, 300.0, 300.0, 350.0, 450.0];
 
     for idx in 0..count {
         let mut team = base_lo.clone();
@@ -3563,7 +3670,7 @@ pub fn generate_synthetic_configs(
         team.ellen.planar_set = ellen_planar[rng.gen_range(ellen_planar.len())];
         team.ellen.boots_main = if rng.gen_range(3) == 0 { 4 } else { 2 };
         team.ellen.rope_main = if rng.gen_range(3) == 0 { 2 } else { 4 };
-        team.ellen.spd_rolls = (rng.gen_range(5) as u32) * 4;
+        team.ellen.spd_rolls = (rng.gen_range(5) as u32) * 3;
         team.ellen.stat_bias = rng.gen_range(3) as u8;
 
         let (alc, ar) = astra_lcs[rng.gen_range(astra_lcs.len())];
@@ -3575,7 +3682,7 @@ pub fn generate_synthetic_configs(
         team.astra.planar_set = astra_planar[rng.gen_range(astra_planar.len())];
         team.astra.boots_main = 4;
         team.astra.rope_main = 2;
-        team.astra.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+        team.astra.spd_rolls = 12 + (rng.gen_range(4) as u32) * 3;
 
         let (rlc, rr) = robins_lcs[rng.gen_range(robins_lcs.len())];
         team.robins.lightcone_id = rlc.to_string();
@@ -3584,9 +3691,9 @@ pub fn generate_synthetic_configs(
         team.robins.outer_set_a = ro;
         team.robins.outer_set_b = ro;
         team.robins.planar_set = rb_planar[rng.gen_range(rb_planar.len())];
-        team.robins.boots_main = 4;
-        team.robins.rope_main = 2;
-        team.robins.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+        team.robins.boots_main = if rng.gen_range(2) == 0 { 4 } else { 1 };
+        team.robins.rope_main = if rng.gen_range(2) == 0 { 2 } else { 3 };
+        team.robins.spd_rolls = 12 + (rng.gen_range(4) as u32) * 3;
 
         let (hlc, hr) = hh_lcs[rng.gen_range(hh_lcs.len())];
         team.huohuo.lightcone_id = hlc.to_string();
@@ -3597,7 +3704,7 @@ pub fn generate_synthetic_configs(
         team.huohuo.planar_set = hh_planar[rng.gen_range(hh_planar.len())];
         team.huohuo.boots_main = 4;
         team.huohuo.rope_main = 2;
-        team.huohuo.spd_rolls = 12 + (rng.gen_range(4) as u32) * 4;
+        team.huohuo.spd_rolls = 12 + (rng.gen_range(4) as u32) * 3;
 
         team.qpq_preset = rng.gen_range(4) as u8;
 
@@ -3612,11 +3719,34 @@ pub fn generate_synthetic_configs(
             }
         }
 
-        let mut cfg = config_from_team(&SimConfig::default(), &team);
+        // Balanced 50/50 split across 4032050 and Dummy; 70% standard 300 AV + 30% light domain randomization
+        let preset = if idx % 2 == 0 {
+            crate::types::EnemyPreset::BlackTideArcher4032050
+        } else {
+            crate::types::EnemyPreset::Dummy
+        };
+        let mut base_cfg = SimConfig::default();
+        base_cfg.apply_enemy_preset(preset);
+        let mut cfg = config_from_team(&base_cfg, &team);
         cfg.enemy_count = enemy_counts[rng.gen_range(enemy_counts.len())];
+        let is_dr = (idx % 10) >= 7;
+        if is_dr {
+            cfg.enemy_toughness = dr_toughness[rng.gen_range(dr_toughness.len())];
+            cfg.enemy_speed = dr_speeds[rng.gen_range(dr_speeds.len())];
+            cfg.max_av = dr_max_avs[rng.gen_range(dr_max_avs.len())];
+            cfg.all_weakness = rng.gen_range(100) < 35;
+            if !cfg.all_weakness {
+                cfg.non_weak_resistance = if rng.gen_range(2) == 0 { 0.2 } else { 0.4 };
+            }
+        }
+        let ptag = match preset {
+            crate::types::EnemyPreset::BlackTideArcher4032050 => "bt",
+            crate::types::EnemyPreset::Dummy => "dm",
+        };
+        let dr_tag = if is_dr { "_dr" } else { "" };
         let name = format!(
-            "synth_{:03}_E{}{}{}{}_{}_{}_{}_{}_{}T",
-            idx, r_e, r_a, r_r, r_h, elc, alc, rlc, hlc, cfg.enemy_count
+            "synth_{:03}_{}{}_E{}{}{}{}_{}_{}_{}_{}_{}T",
+            idx, ptag, dr_tag, r_e, r_a, r_r, r_h, elc, alc, rlc, hlc, cfg.enemy_count
         );
         out.push((name, fsr, cfg));
     }

@@ -1,7 +1,7 @@
 use crate::buff::{Buff, BuffTickKind};
-use crate::sim::{BattleSim, ID_ELLEN, ID_HUOHUO, ID_ROBINS};
+use crate::sim::{BattleSim, ID_ASTRA, ID_ELLEN, ID_HUOHUO, ID_ROBINS, ID_ROBINS_SERVANT};
 use crate::stats::StatBonus;
-use crate::types::{ActionChoice, DamageType, Element, SkillType};
+use crate::types::{ActionChoice, DamageType, Element, EnemyPreset, SkillType};
 
 impl BattleSim {
     pub fn huohuo_on_battle_start(&mut self) {
@@ -28,8 +28,38 @@ impl BattleSim {
 
     pub fn huohuo_on_technique(&mut self) {
         let mut log = self.make_log(ID_HUOHUO, "藿藿", "technique", "凶煞•劾压鬼物(秘技)", 0.0);
-        log.notes.push("木桩攻击力-25%（无交互木桩不影响输出）".to_string());
+        if self.config.enemy_preset == EnemyPreset::BlackTideArcher4032050 {
+            let dur = self.gd().characters[ID_HUOHUO]
+                .skill_params("1121707", 1)
+                .get(2)
+                .copied()
+                .unwrap_or(2.0) as u32;
+            for e in &mut self.enemies {
+                e.atk_down_turns = dur;
+            }
+            log.notes.push(format!("黑潮朽弓攻击力-25%（持续{}敌方回合）", dur));
+        } else {
+            log.notes.push("木桩攻击力-25%（无交互木桩不影响输出）".to_string());
+        }
         self.finalize_log(log);
+    }
+
+    /// Exact enhanced Huohuo heal amount including outgoing healing + E1 +20% (via final_stats) + E4 low-HP scaling.
+    pub fn huohuo_calc_heal_amount(&self, target_id: &str, hp_pct: f64, flat: f64) -> f64 {
+        let hh_st = self.final_stats(ID_HUOHUO);
+        let hh_rank = self.build(ID_HUOHUO).rank;
+        let e4_bonus = if hh_rank >= 4 {
+            let e4_max = self.gd().characters[ID_HUOHUO]
+                .rank_params(4)
+                .first()
+                .copied()
+                .unwrap_or(0.80);
+            let missing_ratio = (1.0 - self.ally_hp_ratio(target_id)).clamp(0.0, 1.0);
+            e4_max * missing_ratio
+        } else {
+            0.0
+        };
+        (hh_st.hp * hp_pct + flat) * (1.0 + hh_st.outgoing_heal + e4_bonus)
     }
 
     fn huohuo_refresh_divine_provision(&mut self) -> u32 {
@@ -63,8 +93,10 @@ impl BattleSim {
     }
 
     /// Enhanced Huohuo Talent 【禳命】 trigger (on ally turn start or ally Ult):
-    /// Heals `acting_cid` AND lowest HP% ally (against dummy all 100% HP -> picks slot 0 = Ellen).
-    /// Each heal gives Huohuo +1*(1+ERR) energy (A6), triggers Relic 125, RobinS A4 (when RobinS healed), RobinS +1 气氛值!
+    /// Heals `acting_cid`, dynamically picks the lowest HP% ally (ties follow slot order Ellen->Astra->RobinS->Huohuo->Servant),
+    /// and additionally heals any other ally whose HP% <= 50%!
+    /// Each heal gives Huohuo +1*(1+ERR) energy (A6), restores HP / clears 【侵蚀】 (granting 【焕新】 if cleared),
+    /// triggers Relic 125, RobinS A4 (when RobinS/Servant healed), and RobinS +1 气氛值!
     pub fn huohuo_trigger_divine_provision(&mut self, acting_cid: &str, trigger_reason: &str) {
         if !self.buffs.has_key("huohuo_divine_provision", ID_HUOHUO) {
             return;
@@ -76,38 +108,82 @@ impl BattleSim {
             &format!("禳命触发({})", trigger_reason),
             0.0,
         );
-        let a6_e = self.gd().characters[ID_HUOHUO]
-            .trace_params("point08")
-            .first()
+        let hh_b = self.build(ID_HUOHUO).clone();
+        let gd = self.gd_arc();
+        let ch = &gd.characters[ID_HUOHUO];
+        let a6_e = ch.trace_params("point08").first().copied().unwrap_or(1.0);
+        let p_dp = ch.skill_params("1121704", hh_b.skill_levels.talent);
+        let dp_pct = p_dp.get(2).copied().unwrap_or(0.045);
+        let dp_flat = p_dp.get(4).copied().unwrap_or(120.0);
+        let low_thresh = p_dp.get(5).copied().unwrap_or(0.50);
+
+        // Snapshot all alive ally candidates (slot order guarantees Dummy 100% tie -> ID_ELLEN!)
+        let mut candidates: Vec<&str> = vec![ID_ELLEN, ID_ASTRA, ID_ROBINS, ID_HUOHUO];
+        if self.robins.servant_alive {
+            candidates.push(ID_ROBINS_SERVANT);
+        }
+        let mut lowest_id: &str = ID_ELLEN;
+        let mut lowest_ratio = f64::INFINITY;
+        for &cand in &candidates {
+            let r = self.ally_hp_ratio(cand);
+            if r < lowest_ratio - 1e-9 {
+                lowest_ratio = r;
+                lowest_id = cand;
+            }
+        }
+        let extra_low: Vec<String> = candidates
+            .iter()
             .copied()
-            .unwrap_or(1.0);
+            .filter(|&c| c != acting_cid && c != lowest_id && self.ally_hp_ratio(c) <= low_thresh + 1e-9)
+            .map(|s| s.to_string())
+            .collect();
 
         // 1. Heal acting unit
-        let g1 = self.add_energy(ID_HUOHUO, a6_e, false);
+        let h1 = self.huohuo_calc_heal_amount(acting_cid, dp_pct, dp_flat);
+        self.apply_ally_heal(acting_cid, h1, &mut log);
+        let mut e_gained = self.add_energy(ID_HUOHUO, a6_e, false);
         self.on_heal_event(ID_HUOHUO, acting_cid, &mut log);
-        if self.build(ID_HUOHUO).rank >= 6 {
+        if hh_b.rank >= 6 {
             self.huohuo_apply_e6_dmg(acting_cid);
         }
 
-        // 2. Heal lowest HP% ally (all 100% vs dummy -> slot 0 Ellen)
-        let lowest_id = ID_ELLEN;
-        let g2 = self.add_energy(ID_HUOHUO, a6_e, false);
+        // 2. Heal lowest HP% ally
+        let h2 = self.huohuo_calc_heal_amount(lowest_id, dp_pct, dp_flat);
+        self.apply_ally_heal(lowest_id, h2, &mut log);
+        e_gained += self.add_energy(ID_HUOHUO, a6_e, false);
         self.on_heal_event(ID_HUOHUO, lowest_id, &mut log);
-        if self.build(ID_HUOHUO).rank >= 6 {
+        if hh_b.rank >= 6 {
             self.huohuo_apply_e6_dmg(lowest_id);
         }
 
-        let acting_name = self
-            .build_opt(acting_cid)
-            .map(|b| b.name.as_str())
-            .unwrap_or("晴空乐手")
-            .to_string();
-        log.notes.push(format!(
-            "治疗 {} 与 {}，藿藿A6恢复{:.2}能量",
-            acting_name,
-            self.build(lowest_id).name,
-            g1 + g2
-        ));
+        // 3. Heal any additional allies currently <= 50% HP
+        for extra_id in &extra_low {
+            let hx = self.huohuo_calc_heal_amount(extra_id, dp_pct, dp_flat);
+            self.apply_ally_heal(extra_id, hx, &mut log);
+            e_gained += self.add_energy(ID_HUOHUO, a6_e, false);
+            self.on_heal_event(ID_HUOHUO, extra_id, &mut log);
+            if hh_b.rank >= 6 {
+                self.huohuo_apply_e6_dmg(extra_id);
+            }
+        }
+
+        let acting_name = self.ally_display_name(acting_cid);
+        let lowest_name = self.ally_display_name(lowest_id);
+        if extra_low.is_empty() {
+            log.notes.push(format!(
+                "治疗 {}({:.0}) 与 {}({:.0})，藿藿A6恢复{:.2}能量",
+                acting_name, h1, lowest_name, h2, e_gained
+            ));
+        } else {
+            let ex_names: Vec<String> = extra_low.iter().map(|id| self.ally_display_name(id)).collect();
+            log.notes.push(format!(
+                "治疗 {}、{} 及半血以下[{}]，藿藿A6恢复{:.2}能量",
+                acting_name,
+                lowest_name,
+                ex_names.join("/"),
+                e_gained
+            ));
+        }
         self.finalize_log(log);
     }
 
@@ -186,10 +262,23 @@ impl BattleSim {
                 self.spend_sp(1);
                 self.gear_on_before_skill(ID_HUOHUO, SkillType::Skill);
 
-                // Target slot 2 (RobinS) so blast heal covers Astra, RobinS, Huohuo -> guarantees RobinS A4 12 stacks + Relic 125!
-                for tid in [crate::sim::ID_ASTRA, ID_ROBINS, ID_HUOHUO] {
+                // Target slot 2 (RobinS primary, Astra & Huohuo adjacent) -> guarantees RobinS A4 12 stacks + Relic 125!
+                let sk_lv = self.build(ID_HUOHUO).skill_levels.skill;
+                let p_sk = self.gd().characters[ID_HUOHUO].skill_params("1121702", sk_lv).to_vec();
+                let main_pct = p_sk.first().copied().unwrap_or(0.24);
+                let main_flat = p_sk.get(1).copied().unwrap_or(640.0);
+                let adj_pct = p_sk.get(2).copied().unwrap_or(0.192);
+                let adj_flat = p_sk.get(3).copied().unwrap_or(512.0);
+                let hh_rank = self.build(ID_HUOHUO).rank;
+                for (tid, is_main) in [(ID_ASTRA, false), (ID_ROBINS, true), (ID_HUOHUO, false)] {
+                    let amt = if is_main {
+                        self.huohuo_calc_heal_amount(tid, main_pct, main_flat)
+                    } else {
+                        self.huohuo_calc_heal_amount(tid, adj_pct, adj_flat)
+                    };
+                    self.apply_ally_heal(tid, amt, &mut log);
                     self.on_heal_event(ID_HUOHUO, tid, &mut log);
-                    if self.build(ID_HUOHUO).rank >= 6 {
+                    if hh_rank >= 6 {
                         self.huohuo_apply_e6_dmg(tid);
                     }
                 }

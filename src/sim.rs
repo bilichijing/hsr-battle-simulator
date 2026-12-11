@@ -8,7 +8,8 @@ use crate::enemy::EnemyUnit;
 use crate::gold::{calculate_gold_from_builds, GoldCalculationResult};
 use crate::stats::{BaseStats, FinalStats, StatBonus};
 use crate::types::{
-    ActionChoice, ActionLog, DamageRecord, DamageType, Element, SimpleRng, SimConfig, SkillType,
+    ActionChoice, ActionLog, DamageRecord, DamageType, Element, EnemyPreset, SimpleRng, SimConfig,
+    SkillType,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,6 +81,8 @@ pub struct SimSnapshot {
     pub turn_action_done: bool,
     pub pending_extra_turns: Vec<String>,
     pub pending_actor: Option<(String, UnitKind)>,
+    #[serde(default)]
+    pub suspended_normal_actor: Option<String>,
     pub finished: bool,
     pub ellen: EllenState,
     pub astra: AstraState,
@@ -88,6 +91,10 @@ pub struct SimSnapshot {
     pub lc_attack_energy_used_this_turn: BTreeMap<String, u32>,
     pub lc_20021_used: bool,
     pub lc_20022_stacks: u32,
+    pub ally_hp: BTreeMap<String, f64>,
+    pub ally_max_hp: BTreeMap<String, f64>,
+    pub ally_erosion: BTreeMap<String, f64>,
+    pub ally_huanxin: BTreeMap<String, bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +121,8 @@ pub struct BattleSim {
     pub in_normal_turn_action: bool,
     pub pending_extra_turns: Vec<String>,
     pub pending_actor: Option<(String, UnitKind)>,
+    #[serde(default)]
+    pub suspended_normal_actor: Option<String>,
     pub finished: bool,
     pub ellen: EllenState,
     pub astra: AstraState,
@@ -122,6 +131,22 @@ pub struct BattleSim {
     pub lc_attack_energy_used_this_turn: BTreeMap<String, u32>,
     pub lc_20021_used: bool,
     pub lc_20022_stacks: u32,
+    /// Exact ally HP / MaxHP / 【侵蚀】 / 【焕新】 tracking (4 avatars + ID_ROBINS_SERVANT)
+    #[serde(default)]
+    pub ally_hp: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub ally_max_hp: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub ally_erosion: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub ally_huanxin: BTreeMap<String, bool>,
+    /// Transient per-attack tracking for post-attack erosion heal, 【焕新】 consumption, and Entanglement stacking
+    #[serde(default)]
+    pub cur_attack_hit_enemy_mask: u32,
+    #[serde(default)]
+    pub cur_attack_entangle_eligible_mask: u32,
+    #[serde(default)]
+    pub cur_attack_huanxin_used: bool,
     #[serde(skip)]
     pub history: Vec<SimSnapshot>,
 }
@@ -149,6 +174,14 @@ pub struct CharSummary {
     pub energy: f64,
     pub max_energy: f64,
     pub ult_ready: bool,
+    #[serde(default)]
+    pub current_hp: f64,
+    #[serde(default)]
+    pub max_hp: f64,
+    #[serde(default)]
+    pub erosion_hp: f64,
+    #[serde(default)]
+    pub has_huanxin: bool,
     pub active_buffs: Vec<BuffView>,
 }
 
@@ -179,6 +212,14 @@ pub struct SimReport {
     pub can_undo: bool,
     pub ellen: EllenState,
     pub robins: RobinSState,
+    #[serde(default)]
+    pub servant_hp: f64,
+    #[serde(default)]
+    pub servant_max_hp: f64,
+    #[serde(default)]
+    pub servant_erosion_hp: f64,
+    #[serde(default)]
+    pub servant_has_huanxin: bool,
     pub logs: Vec<ActionLog>,
 }
 
@@ -197,22 +238,23 @@ impl BattleSim {
 
         let mut energies = BTreeMap::new();
         let mut damage_by_char = BTreeMap::new();
+        let mut ally_hp = BTreeMap::new();
+        let mut ally_max_hp = BTreeMap::new();
+        let mut ally_erosion = BTreeMap::new();
+        let mut ally_huanxin = BTreeMap::new();
         for b in &builds {
             energies.insert(b.char_id.clone(), b.initial_energy);
             damage_by_char.insert(b.char_id.clone(), 0.0);
+            ally_hp.insert(b.char_id.clone(), b.out_of_combat_panel.hp);
+            ally_max_hp.insert(b.char_id.clone(), b.out_of_combat_panel.hp);
+            ally_erosion.insert(b.char_id.clone(), 0.0);
+            ally_huanxin.insert(b.char_id.clone(), false);
         }
 
         let enemy_count = config.enemy_count.clamp(1, 5);
         let mut enemies = Vec::with_capacity(enemy_count);
         for slot in 0..enemy_count {
-            enemies.push(EnemyUnit::new_dummy(
-                slot,
-                config.enemy_level,
-                config.enemy_toughness,
-                config.enemy_speed,
-                config.all_weakness,
-                config.non_weak_resistance,
-            ));
+            enemies.push(EnemyUnit::from_config(slot, &config));
         }
 
         let rng = SimpleRng::new(config.rng_seed);
@@ -238,6 +280,7 @@ impl BattleSim {
             in_normal_turn_action: false,
             pending_extra_turns: Vec::new(),
             pending_actor: None,
+            suspended_normal_actor: None,
             finished: false,
             ellen: EllenState::default(),
             astra: AstraState::default(),
@@ -246,6 +289,13 @@ impl BattleSim {
             lc_attack_energy_used_this_turn: BTreeMap::new(),
             lc_20021_used: false,
             lc_20022_stacks: 0,
+            ally_hp,
+            ally_max_hp,
+            ally_erosion,
+            ally_huanxin,
+            cur_attack_hit_enemy_mask: 0,
+            cur_attack_entangle_eligible_mask: 0,
+            cur_attack_huanxin_used: false,
             history: Vec::new(),
         };
         sim.setup_battle();
@@ -270,6 +320,7 @@ impl BattleSim {
             turn_action_done: self.turn_action_done,
             pending_extra_turns: self.pending_extra_turns.clone(),
             pending_actor: self.pending_actor.clone(),
+            suspended_normal_actor: self.suspended_normal_actor.clone(),
             finished: self.finished,
             ellen: self.ellen.clone(),
             astra: self.astra.clone(),
@@ -278,6 +329,10 @@ impl BattleSim {
             lc_attack_energy_used_this_turn: self.lc_attack_energy_used_this_turn.clone(),
             lc_20021_used: self.lc_20021_used,
             lc_20022_stacks: self.lc_20022_stacks,
+            ally_hp: self.ally_hp.clone(),
+            ally_max_hp: self.ally_max_hp.clone(),
+            ally_erosion: self.ally_erosion.clone(),
+            ally_huanxin: self.ally_huanxin.clone(),
         }
     }
 
@@ -308,6 +363,7 @@ impl BattleSim {
             self.in_normal_turn_action = false;
             self.pending_extra_turns = snap.pending_extra_turns;
             self.pending_actor = snap.pending_actor;
+            self.suspended_normal_actor = snap.suspended_normal_actor;
             self.finished = snap.finished;
             self.ellen = snap.ellen;
             self.astra = snap.astra;
@@ -316,6 +372,13 @@ impl BattleSim {
             self.lc_attack_energy_used_this_turn = snap.lc_attack_energy_used_this_turn;
             self.lc_20021_used = snap.lc_20021_used;
             self.lc_20022_stacks = snap.lc_20022_stacks;
+            self.ally_hp = snap.ally_hp;
+            self.ally_max_hp = snap.ally_max_hp;
+            self.ally_erosion = snap.ally_erosion;
+            self.ally_huanxin = snap.ally_huanxin;
+            self.cur_attack_hit_enemy_mask = 0;
+            self.cur_attack_entangle_eligible_mask = 0;
+            self.cur_attack_huanxin_used = false;
             true
         } else {
             false
@@ -390,6 +453,130 @@ impl BattleSim {
 
     pub fn gain_sp(&mut self, amount: i32) {
         self.sp = (self.sp + amount).min(MAX_SP);
+    }
+
+    // ── Exact Ally HP / 【侵蚀】 / 【焕新】 Helpers (4 avatars + 晴空乐手) ──
+
+    pub fn ally_display_name(&self, tid: &str) -> String {
+        if tid == ID_ROBINS_SERVANT {
+            "晴空乐手".to_string()
+        } else {
+            self.build_opt(tid)
+                .map(|b| b.name.clone())
+                .unwrap_or_else(|| tid.to_string())
+        }
+    }
+
+    pub fn ally_max_hp(&self, tid: &str) -> f64 {
+        if let Some(&v) = self.ally_max_hp.get(tid) {
+            if v > 0.0 {
+                return v;
+            }
+        }
+        if tid == ID_ROBINS_SERVANT {
+            self.servant_stats().hp
+        } else if self.build_opt(tid).is_some() {
+            self.final_stats(tid).hp
+        } else {
+            0.0
+        }
+    }
+
+    pub fn ally_hp(&self, tid: &str) -> f64 {
+        self.ally_hp
+            .get(tid)
+            .copied()
+            .unwrap_or_else(|| self.ally_max_hp(tid))
+    }
+
+    pub fn ally_hp_ratio(&self, tid: &str) -> f64 {
+        let max_hp = self.ally_max_hp(tid);
+        if max_hp <= 1e-9 {
+            1.0
+        } else {
+            (self.ally_hp(tid) / max_hp).clamp(0.0, 1.0)
+        }
+    }
+
+    pub fn ally_erosion(&self, tid: &str) -> f64 {
+        self.ally_erosion.get(tid).copied().unwrap_or(0.0)
+    }
+
+    pub fn ally_has_huanxin(&self, tid: &str) -> bool {
+        self.ally_huanxin.get(tid).copied().unwrap_or(false)
+    }
+
+    pub fn init_servant_health(&mut self) {
+        let sv_max = self.servant_stats().hp;
+        self.ally_max_hp.insert(ID_ROBINS_SERVANT.to_string(), sv_max);
+        self.ally_hp.insert(ID_ROBINS_SERVANT.to_string(), sv_max);
+        self.ally_erosion.insert(ID_ROBINS_SERVANT.to_string(), 0.0);
+        self.ally_huanxin.insert(ID_ROBINS_SERVANT.to_string(), false);
+    }
+
+    pub fn clear_servant_health(&mut self) {
+        self.ally_erosion.insert(ID_ROBINS_SERVANT.to_string(), 0.0);
+        self.ally_huanxin.insert(ID_ROBINS_SERVANT.to_string(), false);
+    }
+
+    /// Synchronize MaxHP changes (e.g. Relic 127 +24% HP) proportionally so full-HP allies stay 100% HP.
+    pub fn sync_ally_max_hp(&mut self) {
+        for cid in self.char_ids() {
+            let new_max = self.final_stats(&cid).hp.max(1.0);
+            let old_max = self.ally_max_hp.get(&cid).copied().unwrap_or(new_max);
+            let cur = self.ally_hp.get(&cid).copied().unwrap_or(new_max);
+            if old_max > 1e-9 && (new_max - old_max).abs() > 1e-9 {
+                let scaled = (cur * (new_max / old_max)).clamp(1.0, new_max);
+                self.ally_hp.insert(cid.clone(), scaled);
+                let er = self.ally_erosion(&cid).min((new_max - scaled).max(0.0));
+                self.ally_erosion.insert(cid.clone(), er);
+            } else if !self.ally_hp.contains_key(&cid) {
+                self.ally_hp.insert(cid.clone(), new_max);
+            }
+            self.ally_max_hp.insert(cid, new_max);
+        }
+        if self.robins.servant_alive {
+            let new_max = self.servant_stats().hp.max(1.0);
+            let old_max = self.ally_max_hp.get(ID_ROBINS_SERVANT).copied().unwrap_or(new_max);
+            let cur = self.ally_hp.get(ID_ROBINS_SERVANT).copied().unwrap_or(new_max);
+            if old_max > 1e-9 && (new_max - old_max).abs() > 1e-9 {
+                let scaled = (cur * (new_max / old_max)).clamp(1.0, new_max);
+                self.ally_hp.insert(ID_ROBINS_SERVANT.to_string(), scaled);
+                let er = self.ally_erosion(ID_ROBINS_SERVANT).min((new_max - scaled).max(0.0));
+                self.ally_erosion.insert(ID_ROBINS_SERVANT.to_string(), er);
+            } else if !self.ally_hp.contains_key(ID_ROBINS_SERVANT) {
+                self.ally_hp.insert(ID_ROBINS_SERVANT.to_string(), new_max);
+            }
+            self.ally_max_hp.insert(ID_ROBINS_SERVANT.to_string(), new_max);
+        }
+    }
+
+    /// Apply real HP recovery & 【侵蚀】 clearance to an ally unit (4 avatars or 晴空乐手).
+    /// When 【侵蚀】 transitions from `> 0` to `0`, immediately grants 【焕新】 (`+50%` DMG in dmg_zone, non-stacking).
+    pub fn apply_ally_heal(&mut self, target_id: &str, heal_amount: f64, log: &mut ActionLog) {
+        if heal_amount <= 0.0 {
+            return;
+        }
+        if target_id != ID_ROBINS_SERVANT && self.build_opt(target_id).is_none() {
+            return;
+        }
+        let max_hp = self.ally_max_hp(target_id);
+        let cur_hp = self.ally_hp(target_id);
+        let new_hp = (cur_hp + heal_amount).min(max_hp);
+        self.ally_hp.insert(target_id.to_string(), new_hp);
+
+        let er_before = self.ally_erosion(target_id);
+        if er_before > 1e-9 {
+            let new_er = (er_before - heal_amount).max(0.0);
+            if new_er <= 1e-9 {
+                self.ally_erosion.insert(target_id.to_string(), 0.0);
+                self.ally_huanxin.insert(target_id.to_string(), true);
+                let name = self.ally_display_name(target_id);
+                log.notes.push(format!("{} 解除【侵蚀】获得【焕新】(+50%增伤)", name));
+            } else {
+                self.ally_erosion.insert(target_id.to_string(), new_er);
+            }
+        }
     }
 
     /// Compute full live stats for a character (out-of-combat base + panel bonus + active battle buffs).
@@ -570,7 +757,7 @@ impl BattleSim {
         // 6. Ellen A2 (漫游模式): count distinct non-Ellen allies currently providing >= 1 positive buff to Ellen
         self.ellen_refresh_dynamic(&ally_ids);
 
-        // 7. Sync all speeds into ActionQueue
+        // 7. Sync all speeds into ActionQueue and MaxHP proportionally
         for cid in &ally_ids {
             let spd = self.final_stats(cid).spd;
             self.queue.update_speed(cid, spd);
@@ -579,6 +766,7 @@ impl BattleSim {
             let s_spd = self.servant_stats().spd;
             self.queue.update_speed(ID_ROBINS_SERVANT, s_spd);
         }
+        self.sync_ally_max_hp();
     }
 
     /// Apply Action Advance respecting RobinS's 【特邀嘉宾】 whitelist:
@@ -731,6 +919,24 @@ impl BattleSim {
             false
         };
 
+        // Track hit targets for post-attack erosion heal & Entanglement stacking, and apply 【焕新】 (+50% DMG% zone)
+        let mut eff_extra_dmg = extra_dmg_bonus;
+        let mut hit_note = note;
+        if is_attack_hit && damage_type == DamageType::Normal {
+            if target_idx < 32 {
+                self.cur_attack_hit_enemy_mask |= 1u32 << target_idx;
+            }
+            if self.ally_has_huanxin(source_id) {
+                eff_extra_dmg += 0.50;
+                self.cur_attack_huanxin_used = true;
+                if !hit_note.is_empty() {
+                    hit_note.push_str(" + 焕新(+50%增伤)");
+                } else {
+                    hit_note = "焕新(+50%增伤)".to_string();
+                }
+            }
+        }
+
         let attacker_lv = self.build_opt(attributed_char_id).map(|b| b.level).unwrap_or(80);
         let inp = DamageInput {
             damage_type,
@@ -743,7 +949,7 @@ impl BattleSim {
             base_stat_value,
             skill_multiplier,
             override_base_value,
-            extra_dmg_bonus,
+            extra_dmg_bonus: eff_extra_dmg,
             extra_crit_dmg,
             extra_def_ignore,
             enemy_def_reduce: enemy_def_red,
@@ -754,7 +960,7 @@ impl BattleSim {
             is_ellen_enhanced_normal,
             enemy_max_toughness: enemy_max_t,
             crit_mode: self.config.crit_mode,
-            note,
+            note: hit_note,
         };
         let bd = compute_damage(&inp, &mut self.rng);
         let dmg = bd.final_damage;
@@ -775,7 +981,7 @@ impl BattleSim {
             is_attack_hit,
         );
 
-        // 2. If this hit broke the enemy's toughness bar -> deal official Break Damage + apply delay!
+        // 2. If this hit broke the enemy's toughness bar -> deal official Break Damage + 7-element break status & delay!
         if broke_now {
             let break_inp = DamageInput {
                 damage_type: DamageType::Break,
@@ -819,24 +1025,88 @@ impl BattleSim {
                 false,
             );
             log.notes.push(format!("{} 韧性击破！", self.enemies[target_idx].name));
-            // Standard 25% Break delay + Element break status (only matters if enemy_speed > 0)
+            // Standard 25% Break delay + full 7-element Break debuffs (per 击破机制.md, 150% base prob vs 10% res -> deterministic 100%)
             if self.enemies[target_idx].speed > 0.0 {
                 let mut delay = 0.25;
+                let is_elite = self.enemies[target_idx].is_elite;
                 match element {
                     Element::Ice => {
                         self.enemies[target_idx].frozen_by = Some(attributed_char_id.to_string());
+                        log.notes.push("触发【冻结】(1回合)".to_string());
                     }
                     Element::Quantum => {
-                        delay += 0.20 * (1.0 + attacker_stats.break_effect);
-                        self.enemies[target_idx].entanglement_by = Some((attributed_char_id.to_string(), 1));
+                        let q_delay = 0.20 * (1.0 + attacker_stats.break_effect);
+                        delay += q_delay;
+                        self.enemies[target_idx].entanglement_by =
+                            Some((attributed_char_id.to_string(), 1));
+                        log.notes.push(format!("触发【纠缠】(1层，额外延后{:.1}%)", q_delay * 100.0));
                     }
                     Element::Wind => {
-                        self.enemies[target_idx].wind_shear_by = Some((attributed_char_id.to_string(), 3, 2));
+                        let init_stacks = if is_elite { 3 } else { 1 };
+                        EnemyUnit::upsert_break_dot(
+                            &mut self.enemies[target_idx].wind_shear_entries,
+                            attributed_char_id,
+                            init_stacks,
+                            5,
+                            2,
+                        );
+                        let cur_s = self.enemies[target_idx]
+                            .wind_shear_entries
+                            .iter()
+                            .find(|w| w.caster_id == attributed_char_id)
+                            .map(|w| w.stacks)
+                            .unwrap_or(init_stacks);
+                        log.notes.push(format!("触发【风化】({}层，2回合)", cur_s));
                     }
-                    _ => {}
+                    Element::Physical => {
+                        EnemyUnit::upsert_break_dot(
+                            &mut self.enemies[target_idx].bleed_entries,
+                            attributed_char_id,
+                            1,
+                            1,
+                            2,
+                        );
+                        log.notes.push("触发【裂伤】(2回合)".to_string());
+                    }
+                    Element::Fire => {
+                        EnemyUnit::upsert_break_dot(
+                            &mut self.enemies[target_idx].burn_entries,
+                            attributed_char_id,
+                            1,
+                            1,
+                            2,
+                        );
+                        log.notes.push("触发【灼烧】(2回合)".to_string());
+                    }
+                    Element::Thunder => {
+                        EnemyUnit::upsert_break_dot(
+                            &mut self.enemies[target_idx].shock_entries,
+                            attributed_char_id,
+                            1,
+                            1,
+                            2,
+                        );
+                        log.notes.push("触发【触电】(2回合)".to_string());
+                    }
+                    Element::Imaginary => {
+                        let i_delay = 0.30 * (1.0 + attacker_stats.break_effect);
+                        delay += i_delay;
+                        if !self.enemies[target_idx].imprisoned_spd_down {
+                            self.enemies[target_idx].imprisoned_spd_down = true;
+                            let slowed = self.enemies[target_idx].speed * 0.90;
+                            self.queue.update_speed(&enemy_id, slowed);
+                        }
+                        log.notes.push(format!(
+                            "触发【禁锢】(减速10%，额外延后{:.1}%)",
+                            i_delay * 100.0
+                        ));
+                    }
                 }
                 self.queue.apply_delay(&enemy_id, delay);
             }
+            // Lightcone OnWeaknessBreak hooks (e.g. LC 24000 记一位星神的陨落 +24% DMG for 2 turns;
+            // applies after this breaking hit to subsequent attacks, including Sharkboo breaks attributed to Ellen)
+            self.gear_on_weakness_break(attributed_char_id, log);
         }
 
         dmg
@@ -916,6 +1186,15 @@ impl BattleSim {
         self.astra.current_attack_is_basic = false;
         self.astra.current_attack_basic_dmg_sum = 0.0;
         self.astra.current_attack_hit_targets.clear();
+        self.cur_attack_hit_enemy_mask = 0;
+        self.cur_attack_huanxin_used = false;
+        let mut ent_mask = 0u32;
+        for (i, e) in self.enemies.iter().enumerate() {
+            if i < 32 && e.entanglement_by.is_some() {
+                ent_mask |= 1u32 << i;
+            }
+        }
+        self.cur_attack_entangle_eligible_mask = ent_mask;
     }
 
     /// Unified pre-attack hook (`05 2c` `OnAttack` + `05 9c 01` `OnAnyEntityAttack` — fires BEFORE hit damage lands!):
@@ -948,12 +1227,57 @@ impl BattleSim {
     pub fn on_ally_attack_finished(
         &mut self,
         log: &mut ActionLog,
-        _attacker_id: &str,
+        attacker_id: &str,
         skill_type: SkillType,
         is_ellen_enhanced_normal: bool,
         is_summon_or_servant: bool,
         triggers_ellen_talent: bool,
     ) {
+        // 0a. Quantum Entanglement stacking (+1 stack per attack on an already-entangled enemy, max 5)
+        let ent_hits = self.cur_attack_entangle_eligible_mask & self.cur_attack_hit_enemy_mask;
+        if ent_hits != 0 {
+            for idx in 0..self.enemies.len() {
+                if (ent_hits & (1u32 << idx)) != 0 {
+                    let mut bumped_stacks = None;
+                    if let Some((_, ref mut stacks)) = self.enemies[idx].entanglement_by {
+                        if *stacks < 5 {
+                            *stacks += 1;
+                            bumped_stacks = Some(*stacks);
+                        }
+                    }
+                    if let Some(ns) = bumped_stacks {
+                        log.notes.push(format!("{} 纠缠叠层 -> {}层", self.enemies[idx].name, ns));
+                    }
+                }
+            }
+        }
+
+        // 0b. Consume 【焕新】 if used during this attack (`OnAfterAttack`), then run post-attack 【侵蚀】 recovery
+        //     (`20% * unique_hit_targets` of current erosion_hp; if that clears erosion to 0, grants fresh 【焕新】!)
+        let huanxin_owner: Option<&str> = if attacker_id == ID_ROBINS_SERVANT {
+            Some(ID_ROBINS_SERVANT)
+        } else if !is_summon_or_servant {
+            Some(attacker_id)
+        } else {
+            None
+        };
+        if let Some(owner) = huanxin_owner {
+            if self.cur_attack_huanxin_used {
+                self.ally_huanxin.insert(owner.to_string(), false);
+                self.cur_attack_huanxin_used = false;
+                log.notes.push("消耗【焕新】(+50%增伤)".to_string());
+            }
+            let hit_cnt = self.cur_attack_hit_enemy_mask.count_ones();
+            let cur_er = self.ally_erosion(owner);
+            if hit_cnt > 0 && cur_er > 1e-9 {
+                let pct = (0.20 * (hit_cnt as f64)).min(1.0);
+                let heal_amt = cur_er * pct;
+                self.apply_ally_heal(owner, heal_amt, log);
+            }
+        } else {
+            self.cur_attack_huanxin_used = false;
+        }
+
         // 1. Astra Ult Field (E1 True DMG FIRST, then 40% ATK Quantum Additional DMG)
         if !is_summon_or_servant && skill_type.is_basic_attack() {
             self.astra_on_after_ally_basic_attack(log);
@@ -966,7 +1290,7 @@ impl BattleSim {
 
         // 3. Post-attack Lightcone triggers (LC 20012 轮契, LC 21004 记忆中的模样, LC 21048 梦的蒙太奇)
         if !is_summon_or_servant {
-            self.gear_on_after_attack(_attacker_id, skill_type, log);
+            self.gear_on_after_attack(attacker_id, skill_type, log);
         }
 
         // 4. Refresh dynamic stats (existing 【偏离和弦】 snapshots stay untouched).
@@ -1038,7 +1362,7 @@ impl BattleSim {
     /// Finish the enclosing normal Avatar turn's formal `OnTurnEnd` (`05 28`) after all
     /// post-action Ults AND queued Extra Turns triggered during that turn have completed.
     pub fn finish_pending_turn_end(&mut self) {
-        if self.pending_actor.is_some() {
+        if self.pending_actor.is_some() || self.suspended_normal_actor.is_some() {
             return;
         }
         if !self.turn_action_done && self.pending_turn_end_owner.is_none() {
@@ -1076,7 +1400,7 @@ impl BattleSim {
             return Some((uid.clone(), UnitKind::Avatar));
         }
 
-        // 1. Run any queued Extra Turns BEFORE the enclosing normal turn's formal `OnTurnEnd` (`05 28`)!
+        // 1. Run any queued Extra Turns BEFORE resuming a suspended normal turn or formal `OnTurnEnd` (`05 28`)!
         if let Some(extra_uid) = self.pending_extra_turns.first().cloned() {
             self.pending_extra_turns.remove(0);
             self.is_extra_turn = true;
@@ -1086,6 +1410,20 @@ impl BattleSim {
             self.reset_global_per_turn_flags();
             self.ensure_ellen_hunt_mark();
             return Some((extra_uid, UnitKind::Avatar));
+        }
+
+        // 1b. If a normal turn was preempted before acting by an Extra Turn (e.g., Ellen Q inserted during
+        //     Huohuo's turn before Huohuo acts -> Astra Extra Turn ran first), resume the suspended normal actor
+        //     WITHOUT re-triggering OnTurnStart or advancing AV!
+        if let Some(resumed_uid) = self.suspended_normal_actor.take() {
+            self.is_extra_turn = false;
+            self.turn_action_done = false;
+            self.active_turn_owner = Some(resumed_uid.clone());
+            self.pending_turn_end_owner = Some(resumed_uid.clone());
+            self.pending_actor = Some((resumed_uid.clone(), UnitKind::Avatar));
+            self.reset_global_per_turn_flags();
+            self.ensure_ellen_hunt_mark();
+            return Some((resumed_uid, UnitKind::Avatar));
         }
 
         // 2. All post-action Ults and Extra Turns for the enclosing normal turn are done ->
@@ -1164,7 +1502,7 @@ impl BattleSim {
                 }
                 UnitKind::Enemy => {
                     self.reset_global_per_turn_flags();
-                    self.dummy_enemy_act(&uid, dt);
+                    self.enemy_act(&uid, dt);
                     self.queue.finish_turn(&uid);
                     return Some((uid, UnitKind::Enemy));
                 }
@@ -1305,23 +1643,157 @@ impl BattleSim {
         }
         self.robins.currently_using_skill = None;
 
+        // If an Ultimate inserted BEFORE an unacted normal turn's action queued an Extra Turn
+        // (e.g. Ellen Q -> Astra Extra Turn, or Ellen E6 Extra Turn), suspend the normal actor
+        // so all queued Extra Turns execute FIRST before returning control to the normal actor!
+        if !self.is_extra_turn && !self.pending_extra_turns.is_empty() {
+            if let Some((uid, UnitKind::Avatar)) = self.pending_actor.take() {
+                self.suspended_normal_actor = Some(uid);
+            }
+        }
+
         self.refresh_dynamic_buffs();
         Ok(())
     }
 
-    fn dummy_enemy_act(&mut self, enemy_id: &str, dt: f64) {
+    fn finish_enemy_turn_debuffs(&mut self, idx: usize, enemy_id: &str) {
+        if self.enemies[idx].atk_down_turns > 0 {
+            self.enemies[idx].atk_down_turns -= 1;
+        }
+        if self.enemies[idx].imprisoned_spd_down {
+            self.enemies[idx].imprisoned_spd_down = false;
+            let base_spd = self.enemies[idx].speed;
+            self.queue.update_speed(enemy_id, base_spd);
+        }
+    }
+
+    fn settle_break_dot_list(
+        &mut self,
+        log: &mut ActionLog,
+        idx: usize,
+        entries: Vec<crate::enemy::BreakDotEntry>,
+        element: Element,
+        skill_name: &str,
+        base_label: &'static str,
+        coeff_per_stack: f64,
+        scale_by_toughness: bool,
+    ) -> Vec<crate::enemy::BreakDotEntry> {
+        let max_t_mult = if scale_by_toughness {
+            self.enemies[idx].max_toughness / 40.0 + 0.5
+        } else {
+            1.0
+        };
+        let mut next = Vec::with_capacity(entries.len());
+        for mut e in entries {
+            let st = self.final_stats(&e.caster_id);
+            let cname = self.build(&e.caster_id).name.clone();
+            let base_val =
+                crate::damage::BREAK_BASE_COEFF_LV80 * coeff_per_stack * (e.stacks as f64) * max_t_mult;
+            self.apply_hit(
+                log,
+                &e.caster_id,
+                &cname,
+                &e.caster_id,
+                idx,
+                skill_name,
+                SkillType::Additional,
+                DamageType::Dot,
+                element,
+                &st,
+                base_label,
+                base_val,
+                1.0,
+                Some(base_val),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                false,
+                false,
+                format!("击破{}({}层)", skill_name, e.stacks),
+            );
+            if e.remaining_turns > 1 {
+                e.remaining_turns -= 1;
+                next.push(e);
+            }
+        }
+        next
+    }
+
+    fn enemy_act(&mut self, enemy_id: &str, dt: f64) {
         let idx = match self.enemies.iter().position(|e| e.unit_id == enemy_id) {
             Some(i) => i,
             None => return,
         };
         let ename = self.enemies[idx].name.clone();
-        let mut log = self.make_log(enemy_id, &ename, "enemy", "木桩空过回合", dt);
+        let preset = self.enemies[idx].preset;
+        let skill_title = match preset {
+            EnemyPreset::BlackTideArcher4032050 => "恶潮飞矢",
+            EnemyPreset::Dummy => "木桩空过回合",
+        };
+        let mut log = self.make_log(enemy_id, &ename, "enemy", skill_title, dt);
 
-        // If frozen: skip recovery, trigger Ice Break Freeze DoT, advance enemy by 50% (HSR Freeze rule!)
+        // 1. Settle Break DoTs at Turn Start BEFORE toughness recovery (broken Turn-1 gets 1.0 reduction; Turn-2 gets 0.9)
+        let ws = std::mem::take(&mut self.enemies[idx].wind_shear_entries);
+        if !ws.is_empty() {
+            self.enemies[idx].wind_shear_entries = self.settle_break_dot_list(
+                &mut log,
+                idx,
+                ws,
+                Element::Wind,
+                "风化伤害",
+                "风化基础",
+                1.0,
+                false,
+            );
+        }
+        let bl = std::mem::take(&mut self.enemies[idx].bleed_entries);
+        if !bl.is_empty() {
+            self.enemies[idx].bleed_entries = self.settle_break_dot_list(
+                &mut log,
+                idx,
+                bl,
+                Element::Physical,
+                "裂伤伤害",
+                "裂伤基础",
+                2.0,
+                true,
+            );
+        }
+        let bn = std::mem::take(&mut self.enemies[idx].burn_entries);
+        if !bn.is_empty() {
+            self.enemies[idx].burn_entries = self.settle_break_dot_list(
+                &mut log,
+                idx,
+                bn,
+                Element::Fire,
+                "灼烧伤害",
+                "灼烧基础",
+                1.0,
+                false,
+            );
+        }
+        let sh = std::mem::take(&mut self.enemies[idx].shock_entries);
+        if !sh.is_empty() {
+            self.enemies[idx].shock_entries = self.settle_break_dot_list(
+                &mut log,
+                idx,
+                sh,
+                Element::Thunder,
+                "触电伤害",
+                "触电基础",
+                2.0,
+                false,
+            );
+        }
+
+        // 2. Ice Break 【冻结】: settle Freeze Additional DMG (`1.0 * BREAK_BASE * (1+BE)`, NO toughness mult, broken 1.0),
+        //    skip toughness recovery & attack, advance enemy by 50% (HSR Freeze rule!)
         if let Some(caster_id) = self.enemies[idx].frozen_by.take() {
             let st = self.final_stats(&caster_id);
             let cname = self.build(&caster_id).name.clone();
-            let base_dot = crate::damage::BREAK_BASE_COEFF_LV80 * 1.0;
+            let base_freeze = crate::damage::BREAK_BASE_COEFF_LV80 * 1.0;
             self.apply_hit(
                 &mut log,
                 &caster_id,
@@ -1334,9 +1806,9 @@ impl BattleSim {
                 Element::Ice,
                 &st,
                 "冻结基础",
-                base_dot,
+                base_freeze,
                 1.0,
-                Some(base_dot),
+                Some(base_freeze),
                 0.0,
                 0.0,
                 0.0,
@@ -1346,40 +1818,36 @@ impl BattleSim {
                 false,
                 "冰弱点击破冻结结算".to_string(),
             );
-            log.notes.push("冻结跳过行动，恢复后提前50%".to_string());
+            log.skill_name = "冻结跳过行动".to_string();
+            log.notes.push("冻结跳过攻击与韧性恢复，行动提前50%".to_string());
+            self.finish_enemy_turn_debuffs(idx, enemy_id);
             self.queue.apply_advance(enemy_id, 0.50, true);
             self.finalize_log(log);
             return;
         }
 
-        // Recover toughness on dummy turn
-        if self.enemies[idx].is_broken {
-            self.enemies[idx].recover_toughness();
-            log.notes.push("韧性恢复".to_string());
-        }
-
-        // Trigger Entanglement if present
+        // 3. Quantum Break 【纠缠】: settle Entanglement Additional DMG BEFORE toughness recovery (broken 1.0 reduction!)
         if let Some((caster_id, stacks)) = self.enemies[idx].entanglement_by.take() {
             let st = self.final_stats(&caster_id);
             let cname = self.build(&caster_id).name.clone();
             let max_t_mult = self.enemies[idx].max_toughness / 40.0 + 0.5;
-            let base_val = crate::damage::BREAK_BASE_COEFF_LV80 * 0.6 * (stacks as f64) * max_t_mult;
-            let break_like = base_val * (1.0 + st.break_effect);
+            let base_ent =
+                crate::damage::BREAK_BASE_COEFF_LV80 * 0.6 * (stacks as f64) * max_t_mult;
             self.apply_hit(
                 &mut log,
                 &caster_id,
                 &cname,
                 &caster_id,
                 idx,
-                "纠缠伤害",
+                "纠缠附加伤害",
                 SkillType::Additional,
                 DamageType::Dot,
                 Element::Quantum,
                 &st,
                 "纠缠基础",
-                break_like,
+                base_ent,
                 1.0,
-                Some(break_like),
+                Some(base_ent),
                 0.0,
                 0.0,
                 0.0,
@@ -1391,42 +1859,65 @@ impl BattleSim {
             );
         }
 
-        // Trigger Wind Shear if present
-        if let Some((caster_id, stacks, turns)) = self.enemies[idx].wind_shear_by.clone() {
-            let st = self.final_stats(&caster_id);
-            let cname = self.build(&caster_id).name.clone();
-            let base_val = crate::damage::BREAK_BASE_COEFF_LV80 * (stacks as f64) * (1.0 + st.break_effect);
-            self.apply_hit(
-                &mut log,
-                &caster_id,
-                &cname,
-                &caster_id,
-                idx,
-                "风化伤害",
-                SkillType::Additional,
-                DamageType::Dot,
-                Element::Wind,
-                &st,
-                "风化基础",
-                base_val,
-                1.0,
-                Some(base_val),
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                false,
-                false,
-                format!("击破风化{}层", stacks),
-            );
-            if turns <= 1 {
-                self.enemies[idx].wind_shear_by = None;
-            } else {
-                self.enemies[idx].wind_shear_by = Some((caster_id, stacks, turns - 1));
-            }
+        // 4. Recover toughness on normal (non-frozen) turn start
+        if self.enemies[idx].is_broken {
+            self.enemies[idx].recover_toughness();
+            log.notes.push("韧性恢复".to_string());
         }
 
+        // 5. Monster 4032050 【黑潮朽弓】: Skill01 【恶潮飞矢】 AoE Physical attack on all 4 avatars + on-field 晴空乐手
+        //    - Base damage: `base_atk * (0.75 if atk_down else 1.0) * 2.5` mitigated by ally DEF `def_denom / (ally_def + def_denom)`
+        //    - 50% of HP lost converts to 【侵蚀】 (`TransferRatio = 0.5`)
+        //    - All 4 avatars receive `10.0 * (1 + ERR)` hit energy (`SPHitBase = 10.0`)
+        if preset == EnemyPreset::BlackTideArcher4032050 {
+            let atk_down = self.enemies[idx].atk_down_turns > 0;
+            let atk_mult = if atk_down { 0.75 } else { 1.0 };
+            let raw_dmg = self.enemies[idx].base_atk * atk_mult * 2.5;
+            let def_denom = 200.0 + 10.0 * (self.enemies[idx].level as f64);
+
+            let mut hit_targets: Vec<String> = self.char_ids();
+            if self.robins.servant_alive {
+                hit_targets.push(ID_ROBINS_SERVANT.to_string());
+            }
+
+            let mut dmg_parts = Vec::with_capacity(hit_targets.len());
+            let mut e_parts = Vec::with_capacity(4);
+            for tid in &hit_targets {
+                let ally_def = if tid == ID_ROBINS_SERVANT {
+                    self.servant_stats().defense
+                } else {
+                    self.final_stats(tid).defense
+                };
+                let def_mult = def_denom / (ally_def + def_denom);
+                let taken = raw_dmg * def_mult;
+                let hp_before = self.ally_hp(tid);
+                let hp_after = (hp_before - taken).max(1.0);
+                let actual_lost = (hp_before - hp_after).max(0.0);
+                self.ally_hp.insert(tid.clone(), hp_after);
+
+                let max_hp = self.ally_max_hp(tid);
+                let er_add = actual_lost * 0.5;
+                let new_er = (self.ally_erosion(tid) + er_add).min((max_hp - hp_after).max(0.0));
+                self.ally_erosion.insert(tid.clone(), new_er);
+
+                let name = self.ally_display_name(tid);
+                dmg_parts.push(format!("{}-{:.0}(侵蚀{:.0})", name, actual_lost, new_er));
+                if tid != ID_ROBINS_SERVANT {
+                    let eg = self.add_energy(tid, 10.0, false);
+                    e_parts.push(format!("{}+{:.2}", name, eg));
+                }
+            }
+            log.notes.push(format!(
+                "群攻{}: {}",
+                if atk_down { "(藿藿秘技-25%攻)" } else { "" },
+                dmg_parts.join(" / ")
+            ));
+            log.notes.push(format!("受击回能(10×充能): {}", e_parts.join(" / ")));
+            self.refresh_dynamic_buffs();
+        }
+
+        // 6. Enemy turn end debuff ticks
+        self.finish_enemy_turn_debuffs(idx, enemy_id);
         self.finalize_log(log);
     }
 
@@ -1481,6 +1972,10 @@ impl BattleSim {
                 energy: self.energy(&b.char_id),
                 max_energy: self.max_energy(&b.char_id),
                 ult_ready: self.can_cast_ult(&b.char_id),
+                current_hp: self.ally_hp(&b.char_id),
+                max_hp: self.ally_max_hp(&b.char_id),
+                erosion_hp: self.ally_erosion(&b.char_id),
+                has_huanxin: self.ally_has_huanxin(&b.char_id),
                 active_buffs,
             });
         }
@@ -1500,6 +1995,22 @@ impl BattleSim {
             can_undo: !self.history.is_empty(),
             ellen: self.ellen.clone(),
             robins: self.robins.clone(),
+            servant_hp: if self.robins.servant_alive {
+                self.ally_hp(ID_ROBINS_SERVANT)
+            } else {
+                0.0
+            },
+            servant_max_hp: if self.robins.servant_alive {
+                self.ally_max_hp(ID_ROBINS_SERVANT)
+            } else {
+                0.0
+            },
+            servant_erosion_hp: if self.robins.servant_alive {
+                self.ally_erosion(ID_ROBINS_SERVANT)
+            } else {
+                0.0
+            },
+            servant_has_huanxin: self.robins.servant_alive && self.ally_has_huanxin(ID_ROBINS_SERVANT),
             logs: self.logs.clone(),
         }
     }

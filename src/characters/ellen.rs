@@ -67,7 +67,7 @@ impl BattleSim {
                 st.atk,
                 mult,
                 None,
-                20.0,
+                0.0,
                 0.0,
                 0.0,
                 0.0,

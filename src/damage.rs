@@ -128,7 +128,47 @@ pub fn compute_damage(inp: &DamageInput<'_>, rng: &mut SimpleRng) -> DamageBreak
         };
     }
 
-    // Normal / Dot damage
+    if inp.damage_type == DamageType::Dot {
+        // Official HSR Break-sourced secondary damage (Freeze, Entanglement, Wind Shear, Bleed, Burn, Shock):
+        // Uses Break Effect `(1 + BE)`, generic Vulnerability, DEF zone (`def_ignore_all`), RES zone,
+        // and Broken/Unbroken reduction zone (`1.0` if broken, `0.9` if unbroken); NO DMG% zone and NO Crit!
+        let base_value = inp
+            .override_base_value
+            .unwrap_or(inp.base_stat_value * inp.skill_multiplier);
+        let be_zone = 1.0 + st.break_effect;
+        let vuln_zone = 1.0 + inp.enemy_vuln;
+        let def_ignore = st.def_ignore_all + inp.extra_def_ignore;
+        let def_zone = calc_defense_zone(inp.attacker_level, inp.defender_level, def_ignore, inp.enemy_def_reduce);
+        let reduction_zone = if inp.is_broken { 1.0 } else { 1.0 - UNBROKEN_REDUCTION };
+        let final_damage = base_value * be_zone * vuln_zone * reduction_zone * res_zone * def_zone;
+        return DamageBreakdown {
+            damage_type: DamageType::Dot,
+            element: inp.element,
+            base_stat_label: inp.base_stat_label.to_string(),
+            base_stat_value: inp.base_stat_value,
+            skill_multiplier: inp.skill_multiplier,
+            base_value,
+            dmg_bonus_total: 0.0,
+            dmg_zone: 1.0,
+            vuln_total: inp.enemy_vuln,
+            vuln_zone,
+            def_ignore,
+            def_reduce: inp.enemy_def_reduce,
+            def_zone,
+            res_base: inp.enemy_res,
+            res_pen: res_pen_total,
+            res_zone,
+            reduction_zone,
+            crit_rate: 0.0,
+            crit_dmg: 0.0,
+            crit_zone: 1.0,
+            break_effect_zone: be_zone,
+            final_damage,
+            note: inp.note.clone(),
+        };
+    }
+
+    // Normal damage
     let base_value = inp
         .override_base_value
         .unwrap_or(inp.base_stat_value * inp.skill_multiplier);

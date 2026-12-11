@@ -17,40 +17,43 @@ use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
-pub const NN_MAGIC: [u8; 8] = *b"HSRNN001";
-pub const DS_MAGIC: [u8; 8] = *b"HSRDS001";
-pub const NN_FORMAT_VERSION: u32 = 1;
+pub const NN_MAGIC: [u8; 8] = *b"HSRNN002";
+pub const DS_MAGIC: [u8; 8] = *b"HSRDS002";
+pub const NN_FORMAT_VERSION: u32 = 2;
 
-pub const TEAM_FEAT_DIM: usize = 64;
-pub const STATE_FEAT_DIM: usize = 112;
-pub const NN_TEAM_H1: usize = 128;
-pub const NN_TEAM_H2: usize = 64;
+pub const TEAM_FEAT_DIM: usize = 96;
+pub const STATE_FEAT_DIM: usize = 176;
+pub const NN_TEAM_H1: usize = 192;
+pub const NN_TEAM_H2: usize = 96;
 pub const NN_HIDDEN: usize = 256;
 pub const NN_HEAD_HIDDEN: usize = 128;
-pub const NN_BLOCKS: usize = 3;
+pub const NN_BLOCKS: usize = 4;
 pub const NN_NUM_OPS: usize = GPU_NUM_OPS; // 8
-pub const NN_FILM_DIM: usize = (1 + 2 * NN_BLOCKS) * NN_HIDDEN; // 7 * 256 = 1792
+pub const LEGAL_MASK_OFFSET: usize = STATE_FEAT_DIM - NN_NUM_OPS; // 168
+pub const TEAM_FEAT_IDX_IS_DUMMY: usize = 70;
+pub const TEAM_FEAT_IDX_IS_4032050: usize = 71;
+pub const NN_FILM_DIM: usize = (1 + 2 * NN_BLOCKS) * NN_HIDDEN; // 9 * 256 = 2304
 pub const NN_LN_EPS: f32 = 1e-5;
 
 // ── Exact float4-aligned offsets inside `team_weights` ──
-pub const T_OFF_FC1_W: usize = 0; // 128 * 64 = 8192
-pub const T_OFF_FC1_B: usize = T_OFF_FC1_W + NN_TEAM_H1 * TEAM_FEAT_DIM; // 8192
-pub const T_OFF_LN1_G: usize = T_OFF_FC1_B + NN_TEAM_H1; // 8320
-pub const T_OFF_LN1_B: usize = T_OFF_LN1_G + NN_TEAM_H1; // 8448
-pub const T_OFF_FC2_W: usize = T_OFF_LN1_B + NN_TEAM_H1; // 8576 (64 * 128 = 8192)
-pub const T_OFF_FC2_B: usize = T_OFF_FC2_W + NN_TEAM_H2 * NN_TEAM_H1; // 16768
-pub const T_OFF_LN2_G: usize = T_OFF_FC2_B + NN_TEAM_H2; // 16832
-pub const T_OFF_LN2_B: usize = T_OFF_LN2_G + NN_TEAM_H2; // 16896
-pub const T_OFF_OUT_W: usize = T_OFF_LN2_B + NN_TEAM_H2; // 16960 (1792 * 64 = 114688)
-pub const T_OFF_OUT_B: usize = T_OFF_OUT_W + NN_FILM_DIM * NN_TEAM_H2; // 131648
-pub const TEAM_WEIGHTS_LEN: usize = T_OFF_OUT_B + NN_FILM_DIM; // 133440
+pub const T_OFF_FC1_W: usize = 0; // 192 * 96 = 18432
+pub const T_OFF_FC1_B: usize = T_OFF_FC1_W + NN_TEAM_H1 * TEAM_FEAT_DIM; // 18432
+pub const T_OFF_LN1_G: usize = T_OFF_FC1_B + NN_TEAM_H1; // 18624
+pub const T_OFF_LN1_B: usize = T_OFF_LN1_G + NN_TEAM_H1; // 18816
+pub const T_OFF_FC2_W: usize = T_OFF_LN1_B + NN_TEAM_H1; // 19008 (96 * 192 = 18432)
+pub const T_OFF_FC2_B: usize = T_OFF_FC2_W + NN_TEAM_H2 * NN_TEAM_H1; // 37440
+pub const T_OFF_LN2_G: usize = T_OFF_FC2_B + NN_TEAM_H2; // 37536
+pub const T_OFF_LN2_B: usize = T_OFF_LN2_G + NN_TEAM_H2; // 37632
+pub const T_OFF_OUT_W: usize = T_OFF_LN2_B + NN_TEAM_H2; // 37728 (2304 * 96 = 221184)
+pub const T_OFF_OUT_B: usize = T_OFF_OUT_W + NN_FILM_DIM * NN_TEAM_H2; // 258912
+pub const TEAM_WEIGHTS_LEN: usize = T_OFF_OUT_B + NN_FILM_DIM; // 261216
 
 // ── Exact float4-aligned offsets inside `state_weights` (mirrored identically in src/gpu_kernel.cl!) ──
-pub const S_OFF_FC1_W: usize = 0; // 256 * 112 = 28672
-pub const S_OFF_FC1_B: usize = S_OFF_FC1_W + NN_HIDDEN * STATE_FEAT_DIM; // 28672
-pub const S_OFF_LN1_G: usize = S_OFF_FC1_B + NN_HIDDEN; // 28928
-pub const S_OFF_LN1_B: usize = S_OFF_LN1_G + NN_HIDDEN; // 29184
-pub const S_OFF_BLOCKS: usize = S_OFF_LN1_B + NN_HIDDEN; // 29440
+pub const S_OFF_FC1_W: usize = 0; // 256 * 176 = 45056
+pub const S_OFF_FC1_B: usize = S_OFF_FC1_W + NN_HIDDEN * STATE_FEAT_DIM; // 45056
+pub const S_OFF_LN1_G: usize = S_OFF_FC1_B + NN_HIDDEN; // 45312
+pub const S_OFF_LN1_B: usize = S_OFF_LN1_G + NN_HIDDEN; // 45568
+pub const S_OFF_BLOCKS: usize = S_OFF_LN1_B + NN_HIDDEN; // 45824
 
 pub const BLK_FC1_W: usize = 0; // 256 * 256 = 65536
 pub const BLK_FC1_B: usize = BLK_FC1_W + NN_HIDDEN * NN_HIDDEN; // 65536
@@ -60,15 +63,15 @@ pub const BLK_FC2_W: usize = BLK_LN1_B + NN_HIDDEN; // 66304 (256 * 256 = 65536)
 pub const BLK_FC2_B: usize = BLK_FC2_W + NN_HIDDEN * NN_HIDDEN; // 131840
 pub const BLK_STRIDE: usize = BLK_FC2_B + NN_HIDDEN; // 132096
 
-pub const S_OFF_VAL_FC1_W: usize = S_OFF_BLOCKS + NN_BLOCKS * BLK_STRIDE; // 425728 (128 * 256 = 32768)
-pub const S_OFF_VAL_FC1_B: usize = S_OFF_VAL_FC1_W + NN_HEAD_HIDDEN * NN_HIDDEN; // 458496
-pub const S_OFF_VAL_FC2_W: usize = S_OFF_VAL_FC1_B + NN_HEAD_HIDDEN; // 458624 (1 * 128 = 128)
-pub const S_OFF_POL_FC1_W: usize = S_OFF_VAL_FC2_W + NN_HEAD_HIDDEN; // 458752 (128 * 256 = 32768)
-pub const S_OFF_POL_FC1_B: usize = S_OFF_POL_FC1_W + NN_HEAD_HIDDEN * NN_HIDDEN; // 491520
-pub const S_OFF_POL_FC2_W: usize = S_OFF_POL_FC1_B + NN_HEAD_HIDDEN; // 491648 (8 * 128 = 1024)
-pub const S_OFF_POL_FC2_B: usize = S_OFF_POL_FC2_W + NN_NUM_OPS * NN_HEAD_HIDDEN; // 492672
-pub const S_OFF_VAL_FC2_B: usize = S_OFF_POL_FC2_B + NN_NUM_OPS; // 492680 (1 float + 3 pad)
-pub const STATE_WEIGHTS_LEN: usize = S_OFF_VAL_FC2_B + 4; // 492684
+pub const S_OFF_VAL_FC1_W: usize = S_OFF_BLOCKS + NN_BLOCKS * BLK_STRIDE; // 574208 (128 * 256 = 32768)
+pub const S_OFF_VAL_FC1_B: usize = S_OFF_VAL_FC1_W + NN_HEAD_HIDDEN * NN_HIDDEN; // 606976
+pub const S_OFF_VAL_FC2_W: usize = S_OFF_VAL_FC1_B + NN_HEAD_HIDDEN; // 607104 (1 * 128 = 128)
+pub const S_OFF_POL_FC1_W: usize = S_OFF_VAL_FC2_W + NN_HEAD_HIDDEN; // 607232 (128 * 256 = 32768)
+pub const S_OFF_POL_FC1_B: usize = S_OFF_POL_FC1_W + NN_HEAD_HIDDEN * NN_HIDDEN; // 640000
+pub const S_OFF_POL_FC2_W: usize = S_OFF_POL_FC1_B + NN_HEAD_HIDDEN; // 640128 (8 * 128 = 1024)
+pub const S_OFF_POL_FC2_B: usize = S_OFF_POL_FC2_W + NN_NUM_OPS * NN_HEAD_HIDDEN; // 641152
+pub const S_OFF_VAL_FC2_B: usize = S_OFF_POL_FC2_B + NN_NUM_OPS; // 641160 (1 float + 3 pad)
+pub const STATE_WEIGHTS_LEN: usize = S_OFF_VAL_FC2_B + 4; // 641164
 
 // ── Relaxed Game-Rule Legality (mirrored identically by `is_op_legal_nn` in src/gpu_kernel.cl!) ──
 
@@ -130,7 +133,7 @@ pub fn extract_team_features(p: &GpuTeamParams, auto_scale: f64) -> [f32; TEAM_F
     f[36] = (serv_spd / 400.0) as f32;
     f[37] = (serv_hp / 8000.0) as f32;
 
-    // Key Lightcone flags
+    // Key Lightcone flags (38..49)
     f[38] = if p.lc_id[0] == 23066 { 1.0 } else { 0.0 };
     f[39] = if p.lc_id[0] == 24000 { 1.0 } else { 0.0 };
     f[40] = if p.lc_id[1] == 23067 { 1.0 } else { 0.0 };
@@ -141,30 +144,55 @@ pub fn extract_team_features(p: &GpuTeamParams, auto_scale: f64) -> [f32; TEAM_F
     f[45] = if p.lc_id[3] == 20019 || p.lc_id[3] == 21021 { 1.0 } else { 0.0 }; // QPQ
     f[46] = if p.lc_id[3] == 21007 { 1.0 } else { 0.0 }; // Shared Feeling
     f[47] = if p.lc_id[3] == 21055 || p.lc_id[3] == 20015 { 1.0 } else { 0.0 }; // 21055 / Multiplication
+    f[48] = if p.lc_id[3] == 21000 { 1.0 } else { 0.0 }; // Post-Op Conversation
 
-    // Key Relic Set flags (bits: 0=134, 1=110 Eagle, 2=114, 3=125, 4=127, 5=323)
-    f[48] = if (p.relic_mask[0] & (1 << 0)) != 0 { 1.0 } else { 0.0 };
-    f[49] = if (p.relic_mask[0] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
-    f[50] = if (p.relic_mask[1] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
-    f[51] = if (p.relic_mask[2] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
-    f[52] = if (p.relic_mask[3] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
-    f[53] = if (p.relic_mask[2] & (1 << 4)) != 0 { 1.0 } else { 0.0 };
-    f[54] = if (p.relic_mask[2] & (1 << 5)) != 0 { 1.0 } else { 0.0 };
-    f[55] = if (p.relic_mask[3] & (1 << 3)) != 0 { 1.0 } else { 0.0 };
-    f[56] = if ((p.relic_mask[1] | p.relic_mask[3]) & (1 << 2)) != 0 {
-        1.0
-    } else {
-        0.0
-    };
+    // Key Relic Set flags (49..63; bits: 0=134, 1=110, 2=114, 3=125, 4=127, 5=323, 8=318, 11=308, 12=302, 13=108)
+    f[49] = if (p.relic_mask[0] & (1 << 0)) != 0 { 1.0 } else { 0.0 };
+    f[50] = if (p.relic_mask[0] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
+    f[51] = if (p.relic_mask[0] & (1 << 13)) != 0 { 1.0 } else { 0.0 }; // Ellen 108 Genius
+    f[52] = if (p.relic_mask[0] & (1 << 8)) != 0 { 1.0 } else { 0.0 };  // Ellen 318 Banana
+    f[53] = if (p.relic_mask[1] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
+    f[54] = if (p.relic_mask[2] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
+    f[55] = if (p.relic_mask[3] & (1 << 1)) != 0 { 1.0 } else { 0.0 };
+    f[56] = if (p.relic_mask[2] & (1 << 4)) != 0 { 1.0 } else { 0.0 };  // RobinS 127 Savior
+    f[57] = if (p.relic_mask[2] & (1 << 5)) != 0 { 1.0 } else { 0.0 };  // RobinS 323 Amphoreus
+    f[58] = if (p.relic_mask[2] & (1 << 12)) != 0 { 1.0 } else { 0.0 }; // RobinS 302 Fleet
+    f[59] = if (p.relic_mask[3] & (1 << 3)) != 0 { 1.0 } else { 0.0 };  // Huohuo 125 Valkyrie
+    f[60] = if ((p.relic_mask[1] | p.relic_mask[3]) & (1 << 2)) != 0 { 1.0 } else { 0.0 };
+    f[61] = if (p.relic_mask[1] & (1 << 11)) != 0 { 1.0 } else { 0.0 }; // Astra 308 Vonwacq
+    f[62] = if (p.relic_mask[3] & (1 << 11)) != 0 { 1.0 } else { 0.0 }; // Huohuo 308 Vonwacq
 
-    // Battle config & scale
-    f[57] = (p.max_av / 300.0) as f32;
-    f[58] = (p.enemy_count as f32) / 5.0;
-    f[59] = (p.enemy_max_toughness / 600.0) as f32;
-    f[60] = (p.enemy_speed / 200.0) as f32;
-    f[61] = if p.qpq_mode == 0 { 1.0 } else { 0.0 };
-    f[62] = if p.all_weakness != 0 { 1.0 } else { 0.0 };
+    // Scale & Battle Config (63..70)
     f[63] = (((auto_scale.max(1.0)).log10() - 7.0) / 2.0) as f32;
+    f[64] = (p.max_av / 300.0) as f32;
+    f[65] = (p.enemy_count as f32) / 5.0;
+    f[66] = (p.enemy_max_toughness / 600.0) as f32;
+    f[67] = (p.enemy_speed / 200.0) as f32;
+    f[68] = if p.qpq_mode == 0 { 1.0 } else { 0.0 };
+    f[69] = if p.all_weakness != 0 { 1.0 } else { 0.0 };
+
+    // Semantic Enemy Capability Descriptors (70..89; preset flags + generalizable boss mechanics)
+    let is_4032050 = p.enemy_preset == 1;
+    f[TEAM_FEAT_IDX_IS_DUMMY] = if p.enemy_preset == 0 { 1.0 } else { 0.0 };
+    f[TEAM_FEAT_IDX_IS_4032050] = if is_4032050 { 1.0 } else { 0.0 };
+    f[72] = if is_4032050 { 1.0 } else { 0.0 };           // enemy_attacks_team
+    f[73] = if is_4032050 { 10.0 / 25.0 } else { 0.0 };   // enemy_hit_energy / 25
+    f[74] = if is_4032050 { 1.0 } else { 0.0 };           // enemy_aoe_ratio (0/0.25/0.75/1.0)
+    f[75] = if is_4032050 { 1.0 } else { 0.0 };           // enemy_has_erosion_huanxin
+    f[76] = (p.enemy_base_atk / 1000.0) as f32;           // survival / HP pressure scale
+    f[77] = if p.enemy_is_elite != 0 { 1.0 } else { 0.0 };
+    f[78] = p.enemy_non_weak_res as f32;
+    for bit in 0..7usize {
+        f[79 + bit] = if p.all_weakness != 0 || (p.enemy_weak_mask & (1 << bit)) != 0 {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    f[86] = (p.enemy_level as f32) / 100.0;
+    f[87] = 1.0 / 3.0; // wave_count / 3 (reserved for multi-wave)
+    f[88] = 1.0 / 3.0; // phase_count / 3 (reserved for multi-phase)
+    // f[89..96]: 7 zero-padded reserved slots for future boss traits (shield/counter/energy-drain/etc.)
     f
 }
 
@@ -280,8 +308,101 @@ pub fn extract_state_features(
     f[102] = (s.r114_spd_turns[0] as f32) / 2.0;
     f[103] = (s.r121_cd_stacks[0] as f32) / 2.0;
 
+    // ── HSRNN002 Dynamic Enemy, Survival, Erosion/Huanxin, LC24000 & Preemption State (104..149) ──
+    let ec = (p.enemy_count.max(1) as usize).min(5);
+    let max_t = p.enemy_max_toughness.max(1.0);
+    f[104] = if s.enemy_present[0] != 0 {
+        (s.enemy_av[0].clamp(0.0, 200.0) / 100.0) as f32
+    } else {
+        2.0
+    };
+    f[105] = (s.enemy_spd[0] / 300.0) as f32;
+    f[106] = if s.enemy_present[0] != 0 { 1.0 } else { 0.0 };
+    let mut min_en_av = 200.0f64;
+    let mut sum_tough_ratio = 0.0f64;
+    let mut alive_en = 0u32;
+    let mut ctrl_en = 0u32;
+    for e in 0..ec {
+        if s.enemy_present[e] != 0 {
+            alive_en += 1;
+            if s.enemy_av[e] < min_en_av {
+                min_en_av = s.enemy_av[e];
+            }
+        }
+        sum_tough_ratio += (s.enemy_toughness[e] / max_t).clamp(0.0, 1.0);
+        if s.enemy_frozen_by[e] >= 0 || s.enemy_entangle_by[e] >= 0 {
+            ctrl_en += 1;
+        }
+    }
+    f[107] = (min_en_av.clamp(0.0, 200.0) / 100.0) as f32;
+    f[108] = (sum_tough_ratio / (ec as f64)) as f32;
+    f[109] = (alive_en as f32) / (ec as f32);
+    f[110] = if s.enemy_frozen_by[0] >= 0 { 1.0 } else { 0.0 };
+    f[111] = if s.enemy_entangle_by[0] >= 0 { 1.0 } else { 0.0 };
+    f[112] = (s.enemy_entangle_stacks[0].min(5) as f32) / 5.0;
+    f[113] = (s.enemy_atk_down_turns[0].min(2) as f32) / 2.0;
+    let mut wind0 = false;
+    let mut other_dot0 = false;
+    for c in 0..4usize {
+        if s.enemy_wind_turns[c] > 0 {
+            wind0 = true;
+        }
+        if s.enemy_bleed_turns[c] > 0 || s.enemy_burn_turns[c] > 0 || s.enemy_shock_turns[c] > 0 {
+            other_dot0 = true;
+        }
+    }
+    f[114] = if wind0 { 1.0 } else { 0.0 };
+    f[115] = if other_dot0 { 1.0 } else { 0.0 };
+    f[116] = if s.enemy_imprison_spd[0] != 0 { 1.0 } else { 0.0 };
+    f[117] = (ctrl_en as f32) / (ec as f32);
+
+    // Ally survival, erosion, Huanxin (+50% DMG), and LC 24000 break DMG timer (118..138)
+    let mut any_erosion = false;
+    let mut min_hp_ratio = 1.0f64;
+    for u in 0..5usize {
+        let mhp = s.ally_max_hp[u];
+        let hp_r = if mhp > 1.0 {
+            (s.ally_hp[u] / mhp).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let er_r = if mhp > 1.0 {
+            (s.ally_erosion[u] / mhp).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        f[118 + u] = hp_r as f32;
+        f[123 + u] = er_r as f32;
+        f[128 + u] = if s.ally_huanxin[u] != 0 { 1.0 } else { 0.0 };
+        if s.ally_erosion[u] > 1e-6 {
+            any_erosion = true;
+        }
+        if (u < 4 || s.rb_servant_alive != 0) && mhp > 1.0 && hp_r < min_hp_ratio {
+            min_hp_ratio = hp_r;
+        }
+    }
+    f[133] = if any_erosion { 1.0 } else { 0.0 };
+    f[134] = min_hp_ratio as f32;
+    f[135] = if min_hp_ratio < 0.5 { 1.0 } else { 0.0 };
+    f[136] = (s.lc24000_dmg_turns.min(2) as f32) / 2.0;
+    f[137] = if s.lc24000_dmg_skip != 0 { 1.0 } else { 0.0 };
+
+    // Turn preemption & Extra-Turn FIFO head (138..149)
+    if s.suspended_normal_actor >= 0 && s.suspended_normal_actor < 4 {
+        f[138 + s.suspended_normal_actor as usize] = 1.0;
+    } else {
+        f[142] = 1.0;
+    }
+    if s.extra_len > 0 && s.extra_queue[0] < 4 {
+        f[143 + s.extra_queue[0] as usize] = 1.0;
+    } else {
+        f[147] = 1.0;
+    }
+    f[148] = if s.cur_attack_huanxin_used != 0 { 1.0 } else { 0.0 };
+    // f[149..168]: 19 zero-padded reserved slots for future boss HP/wave/phase/shield/stack dynamics
+
     for op in 0..NN_NUM_OPS {
-        f[104 + op] = if mask[op] != 0 { 1.0 } else { 0.0 };
+        f[LEGAL_MASK_OFFSET + op] = if mask[op] != 0 { 1.0 } else { 0.0 };
     }
     (f, mask)
 }
@@ -663,11 +784,11 @@ pub const SRC_BEAM_TOP: u32 = 2;
 pub const SRC_ROLLOUT_ELITE: u32 = 3;
 pub const SRC_ROLLOUT_EXPLORE: u32 = 4;
 
-/// Fixed 480-byte binary sample record for zero-copy `numpy.memmap` loading in Python.
+/// Fixed 736-byte binary sample record for zero-copy `numpy.memmap` loading in Python.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SampleRecord {
-    pub state: [f32; STATE_FEAT_DIM], // 448 bytes (includes legal_mask at 104..112)
+    pub state: [f32; STATE_FEAT_DIM], // 704 bytes (includes legal_mask at 168..176)
     pub config_idx: u32,
     pub action: u32,
     pub cur_norm_dmg: f32,

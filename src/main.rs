@@ -18,7 +18,7 @@ use hsr_battle_simulator::rotation::{
 };
 use hsr_battle_simulator::server::run_server;
 use hsr_battle_simulator::sim::BattleSim;
-use hsr_battle_simulator::types::{QpqMode, SimConfig};
+use hsr_battle_simulator::types::{EnemyPreset, QpqMode, SimConfig};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -38,6 +38,62 @@ fn project_root() -> PathBuf {
         }
     }
     cwd
+}
+
+/// Apply `--enemy-preset <4032050|dummy>` first, then explicit enemy overrides (`--enemies`,
+/// `--enemy-level`, `--toughness`, `--enemy-speed`, `--all-weakness`, `--no-all-weakness`).
+/// Returns `true` if `--enemy-preset` was explicitly provided on CLI.
+fn apply_enemy_cli_flags(args: &[String], cfg: &mut SimConfig) -> bool {
+    let mut preset_explicit = false;
+    let mut i = 2;
+    while i < args.len() {
+        if args[i] == "--enemy-preset" && i + 1 < args.len() {
+            if let Some(p) = EnemyPreset::from_cli_str(&args[i + 1]) {
+                cfg.apply_enemy_preset(p);
+                preset_explicit = true;
+            } else {
+                eprintln!(
+                    "Unknown --enemy-preset `{}` (expected `4032050` or `dummy`)",
+                    args[i + 1]
+                );
+                std::process::exit(1);
+            }
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    let mut j = 2;
+    while j < args.len() {
+        match args[j].as_str() {
+            "--enemies" if j + 1 < args.len() => {
+                cfg.enemy_count = args[j + 1].parse().unwrap_or(1);
+                j += 2;
+            }
+            "--enemy-level" if j + 1 < args.len() => {
+                cfg.enemy_level = args[j + 1].parse().unwrap_or(95);
+                j += 2;
+            }
+            "--toughness" if j + 1 < args.len() => {
+                cfg.enemy_toughness = args[j + 1].parse().unwrap_or(cfg.enemy_toughness);
+                j += 2;
+            }
+            "--enemy-speed" if j + 1 < args.len() => {
+                cfg.enemy_speed = args[j + 1].parse().unwrap_or(cfg.enemy_speed);
+                j += 2;
+            }
+            "--all-weakness" => {
+                cfg.all_weakness = true;
+                j += 1;
+            }
+            "--no-all-weakness" => {
+                cfg.all_weakness = false;
+                j += 1;
+            }
+            _ => j += 1,
+        }
+    }
+    preset_explicit
 }
 
 fn main() {
@@ -88,24 +144,13 @@ fn main() {
         }
         "sim" => {
             let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let mut out_json: Option<String> = None;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
                     "--max-av" if i + 1 < args.len() => {
                         cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
-                        i += 2;
-                    }
-                    "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
-                        i += 2;
-                    }
-                    "--toughness" if i + 1 < args.len() => {
-                        cfg.enemy_toughness = args[i + 1].parse().unwrap_or(300.0);
-                        i += 2;
-                    }
-                    "--enemy-speed" if i + 1 < args.len() => {
-                        cfg.enemy_speed = args[i + 1].parse().unwrap_or(0.0);
                         i += 2;
                     }
                     "--no-tech" => {
@@ -124,7 +169,10 @@ fn main() {
                         }
                         i += 2;
                     }
-                    "--freesr" if i + 1 < args.len() => {
+                    "--freesr" | "--enemy-preset" | "--enemies" | "--enemy-level"
+                    | "--toughness" | "--enemy-speed"
+                        if i + 1 < args.len() =>
+                    {
                         i += 2;
                     }
                     _ => i += 1,
@@ -137,10 +185,12 @@ fn main() {
 
             println!("=========================================================================");
             println!(
-                "HSR 4.7.55 Battle Simulator | {:.2} AV | {} Dummy Lv{} (Toughness {:.0})",
+                "HSR 4.7.55 Battle Simulator | {:.2} AV | {} {} Lv{} (SPD {:.1}, Toughness {:.0})",
                 report.total_av,
                 report.config.enemy_count,
+                report.config.enemy_preset.zh_name(),
                 report.config.enemy_level,
+                report.config.enemy_speed,
                 report.config.enemy_toughness
             );
             println!("Config: {:?}", freesr_path);
@@ -178,6 +228,7 @@ fn main() {
                     || l.action_kind == "skill"
                     || l.action_kind == "countdown"
                     || l.action_kind == "technique"
+                    || l.action_kind == "enemy"
                 {
                     let note = if l.notes.is_empty() {
                         String::new()
@@ -207,6 +258,7 @@ fn main() {
         }
         "optimize" => {
             let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let mut opts = OptimizerOptions::default();
             opts.save_rotation_dir = Some(root.join("rotations"));
             let mut fsr_opt = fsr.clone();
@@ -221,12 +273,10 @@ fn main() {
                         cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
                         i += 2;
                     }
-                    "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
-                        i += 2;
-                    }
-                    "--toughness" if i + 1 < args.len() => {
-                        cfg.enemy_toughness = args[i + 1].parse().unwrap_or(300.0);
+                    "--enemy-preset" | "--enemies" | "--enemy-level" | "--toughness"
+                    | "--enemy-speed"
+                        if i + 1 < args.len() =>
+                    {
                         i += 2;
                     }
                     "--beam" if i + 1 < args.len() => {
@@ -463,6 +513,7 @@ fn main() {
         }
         "gpu-beam" => {
             let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let mut beam_width: usize = 2048;
             let mut num_rollouts: usize = 16384;
             let mut out_report: Option<String> = None;
@@ -479,8 +530,10 @@ fn main() {
                         cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
                         i += 2;
                     }
-                    "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
+                    "--enemy-preset" | "--enemies" | "--enemy-level" | "--toughness"
+                    | "--enemy-speed"
+                        if i + 1 < args.len() =>
+                    {
                         i += 2;
                     }
                     "--beam" if i + 1 < args.len() => {
@@ -799,6 +852,7 @@ fn main() {
         }
         "gpu-bench" => {
             let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let mut cpu_beam: usize = 64;
             let mut gpu_beams: Vec<usize> = vec![256, 1024, 2048, 4096];
             let mut num_rollouts: usize = 16384;
@@ -924,6 +978,8 @@ fn main() {
         }
         "nn-export" => {
             let t_all = Instant::now();
+            let mut base_enemy_cfg = SimConfig::default();
+            let enemy_preset_explicit = apply_enemy_cli_flags(&args, &mut base_enemy_cfg);
             let mut out_path = root.join("nn").join("data").join("round0.bin");
             let mut nn_model_path: Option<PathBuf> = None;
             let mut single_freesr: Option<PathBuf> = None;
@@ -931,10 +987,14 @@ fn main() {
             let mut preset_beam: usize = 512;
             let mut synth_beam: usize = 256;
             let mut num_rollouts: usize = 2048;
+            let mut synth_rollouts_opt: Option<usize> = None;
             let mut rng_seed: u64 = 20261208;
             let mut nn_blend: f64 = 1.0;
             let mut nn_prior: f64 = 0.002;
             let mut enemies_override: Option<usize> = None;
+            let mut max_av_override: Option<f64> = None;
+            let mut dual_presets = false;
+            let mut mix_heuristic = false;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -967,6 +1027,10 @@ fn main() {
                         num_rollouts = args[i + 1].parse().unwrap_or(2048);
                         i += 2;
                     }
+                    "--synth-rollouts" if i + 1 < args.len() => {
+                        synth_rollouts_opt = args[i + 1].parse().ok();
+                        i += 2;
+                    }
                     "--seed" if i + 1 < args.len() => {
                         rng_seed = args[i + 1].parse().unwrap_or(20261208);
                         i += 2;
@@ -983,12 +1047,34 @@ fn main() {
                         enemies_override = args[i + 1].parse().ok();
                         i += 2;
                     }
-                    "--freesr" if i + 1 < args.len() => {
+                    "--max-av" if i + 1 < args.len() => {
+                        max_av_override = args[i + 1].parse().ok();
                         i += 2;
+                    }
+                    "--dual-presets" => {
+                        dual_presets = true;
+                        i += 1;
+                    }
+                    "--mix-heuristic" => {
+                        mix_heuristic = true;
+                        i += 1;
+                    }
+                    "--freesr" | "--enemy-preset" | "--enemy-level" | "--toughness"
+                    | "--enemy-speed"
+                        if i + 1 < args.len() =>
+                    {
+                        i += 2;
+                    }
+                    "--all-weakness" | "--no-all-weakness" => {
+                        i += 1;
                     }
                     _ => i += 1,
                 }
             }
+            if let Some(mav) = max_av_override {
+                base_enemy_cfg.max_av = mav;
+            }
+            let synth_rollouts = synth_rollouts_opt.unwrap_or(num_rollouts);
 
             let engine = global_gpu_engine().unwrap_or_else(|e| {
                 eprintln!("GPU init error: {}", e);
@@ -1007,22 +1093,33 @@ fn main() {
             };
             let gd_arc = Arc::new(gd);
 
-            // Build config pool: (label, fsr, sim_cfg, beam_w, optional_saved_rot_path)
-            let mut configs: Vec<(String, hsr_battle_simulator::data::FreesrRoot, SimConfig, usize, Option<PathBuf>)> = Vec::new();
+            // Build config pool: (label, fsr, sim_cfg, beam_w, rollouts_n, optional_saved_rot_path)
+            let mut configs: Vec<(String, hsr_battle_simulator::data::FreesrRoot, SimConfig, usize, usize, Option<PathBuf>)> = Vec::new();
             if let Some(ref single_p) = single_freesr {
                 let single_fsr = load_freesr(single_p)
                     .unwrap_or_else(|e| panic!("load {:?}: {}", single_p, e));
-                let mut scfg = SimConfig::default();
+                let mut scfg = base_enemy_cfg.clone();
                 let rot_p = rotation_path_for_freesr(&root.join("rotations"), single_p);
                 let mut rot_opt = None;
                 if rot_p.exists() {
                     if let Ok(r) = load_saved_rotation(&rot_p) {
-                        scfg = r.config.clone();
-                        rot_opt = Some(rot_p);
+                        if !enemy_preset_explicit && max_av_override.is_none() && enemies_override.is_none() {
+                            scfg = r.config.clone();
+                            rot_opt = Some(rot_p);
+                        } else {
+                            scfg.qpq_mode = r.config.qpq_mode.clone();
+                            if same_battle_conditions(&r.config, &scfg) {
+                                rot_opt = Some(rot_p);
+                            }
+                        }
                     }
                 }
                 if let Some(ec) = enemies_override {
                     scfg.enemy_count = ec;
+                    rot_opt = None;
+                }
+                if let Some(mav) = max_av_override {
+                    scfg.max_av = mav;
                     rot_opt = None;
                 }
                 let lbl = single_p
@@ -1030,7 +1127,7 @@ fn main() {
                     .and_then(|s| s.to_str())
                     .unwrap_or("single")
                     .to_string();
-                configs.push((lbl, single_fsr, scfg, preset_beam, rot_opt));
+                configs.push((lbl, single_fsr, scfg, preset_beam, num_rollouts, rot_opt));
             } else {
                 let mut preset_files: Vec<PathBuf> = fs::read_dir(root.join("freesr-data"))
                     .expect("read freesr-data dir")
@@ -1041,37 +1138,88 @@ fn main() {
                 for p in &preset_files {
                     if let Ok(pfsr) = load_freesr(p) {
                         let rot_p = rotation_path_for_freesr(&root.join("rotations"), p);
-                        let mut scfg = SimConfig::default();
-                        let mut rot_opt = None;
-                        if rot_p.exists() {
-                            if let Ok(r) = load_saved_rotation(&rot_p) {
-                                scfg = r.config.clone();
-                                rot_opt = Some(rot_p);
-                            }
-                        }
-                        let lbl = p
+                        let saved_rec = if rot_p.exists() {
+                            load_saved_rotation(&rot_p).ok()
+                        } else {
+                            None
+                        };
+                        let base_lbl = p
                             .file_name()
                             .and_then(|s| s.to_str())
                             .unwrap_or("preset")
                             .to_string();
-                        configs.push((lbl, pfsr, scfg, preset_beam, rot_opt));
+                        if dual_presets {
+                            for preset in [
+                                EnemyPreset::BlackTideArcher4032050,
+                                EnemyPreset::Dummy,
+                            ] {
+                                let mut scfg = SimConfig::default();
+                                scfg.apply_enemy_preset(preset);
+                                if let Some(mav) = max_av_override {
+                                    scfg.max_av = mav;
+                                }
+                                let mut rot_opt = None;
+                                if let Some(ref r) = saved_rec {
+                                    scfg.qpq_mode = r.config.qpq_mode.clone();
+                                    if same_battle_conditions(&r.config, &scfg) {
+                                        rot_opt = Some(rot_p.clone());
+                                    }
+                                }
+                                let ptag = match preset {
+                                    EnemyPreset::BlackTideArcher4032050 => "bt",
+                                    EnemyPreset::Dummy => "dm",
+                                };
+                                configs.push((
+                                    format!("[{}] {}", ptag, base_lbl),
+                                    pfsr.clone(),
+                                    scfg,
+                                    preset_beam,
+                                    num_rollouts,
+                                    rot_opt,
+                                ));
+                            }
+                        } else {
+                            let mut scfg = base_enemy_cfg.clone();
+                            let mut rot_opt = None;
+                            if let Some(ref r) = saved_rec {
+                                if !enemy_preset_explicit {
+                                    scfg = r.config.clone();
+                                    rot_opt = Some(rot_p);
+                                } else {
+                                    scfg.qpq_mode = r.config.qpq_mode.clone();
+                                    if same_battle_conditions(&r.config, &scfg) {
+                                        rot_opt = Some(rot_p);
+                                    }
+                                }
+                            }
+                            configs.push((base_lbl, pfsr, scfg, preset_beam, num_rollouts, rot_opt));
+                        }
                     }
                 }
                 if num_synthetic > 0 {
                     let synths = generate_synthetic_configs(&gd_arc, &fsr, num_synthetic, rng_seed);
-                    for (lbl, sfsr, scfg) in synths {
-                        configs.push((lbl, sfsr, scfg, synth_beam, None));
+                    for (lbl, sfsr, mut scfg) in synths {
+                        if enemy_preset_explicit && !dual_presets {
+                            scfg.apply_enemy_preset(base_enemy_cfg.enemy_preset);
+                            scfg.enemy_toughness = base_enemy_cfg.enemy_toughness;
+                            scfg.enemy_speed = base_enemy_cfg.enemy_speed;
+                            scfg.all_weakness = base_enemy_cfg.all_weakness;
+                        }
+                        configs.push((lbl, sfsr, scfg, synth_beam, synth_rollouts, None));
                     }
                 }
             }
 
             println!(
-                "NN-Export | {} configs ({} mode, beam={}/{}, rollouts={}) -> {}",
+                "NN-Export | {} configs ({} mode, dual={}, mix_heur={}, beam={}/{}, rollouts={}/{}) -> {}",
                 configs.len(),
                 if gpu_nn.is_some() { "NN-Guided Expert Iteration" } else { "Round-0 Heuristic Bootstrap" },
+                dual_presets,
+                mix_heuristic,
                 preset_beam,
                 synth_beam,
                 num_rollouts,
+                synth_rollouts,
                 out_path.display()
             );
 
@@ -1079,7 +1227,7 @@ fn main() {
             let mut all_samples: Vec<SampleRecord> = Vec::with_capacity(configs.len() * 6000);
             let mut total_trajs: usize = 0;
 
-            for (c_idx, (lbl, cfsr, ccfg, bw, rot_opt)) in configs.iter().enumerate() {
+            for (c_idx, (lbl, cfsr, ccfg, bw, cfg_rollouts, rot_opt)) in configs.iter().enumerate() {
                 let auto_scale = canonical_auto_scale(&gd_arc, cfsr, ccfg).unwrap_or(1.0);
                 let init_sim = BattleSim::new_shared(Arc::clone(&gd_arc), cfsr, ccfg.clone()).unwrap();
                 let params = pack_team_params(&init_sim);
@@ -1116,8 +1264,8 @@ fn main() {
                     }
                 }
 
-                // 3. GPU Beam Search (NN-guided when model provided, else heuristic)
-                let (beam_dmg, beam_ops, top_beam) = if let Some(ref w) = gpu_nn {
+                // 3. GPU Beam Search (NN-guided when model provided, optionally mixed with Heuristic Beam)
+                let (mut beam_dmg, mut beam_ops, top_beam) = if let Some(ref w) = gpu_nn {
                     let (d, ops, _, _, tops) = engine
                         .nn_beam_search_combat_with_top(&gd_arc, cfsr, &work_cfg, w, *bw, nn_cfg)
                         .unwrap_or_else(|e| panic!("nn_beam error on {}: {}", lbl, e));
@@ -1132,11 +1280,26 @@ fn main() {
                     let wt = if rank_i < 4 { 2.2 } else { 1.3 };
                     trajs.push((tops, tdmg, SRC_BEAM_TOP, wt));
                 }
+                if gpu_nn.is_some() && mix_heuristic {
+                    let hbw = (*bw / 2).max(128);
+                    if let Ok((hd, hops, _, _, htops)) =
+                        engine.beam_search_combat_with_top(&gd_arc, cfsr, &work_cfg, hbw)
+                    {
+                        if hd > beam_dmg {
+                            beam_dmg = hd;
+                            beam_ops = hops;
+                        }
+                        for (rank_i, (tdmg, tops)) in htops.into_iter().take(10).enumerate() {
+                            let wt = if rank_i < 3 { 1.8 } else { 1.1 };
+                            trajs.push((tops, tdmg, SRC_BEAM_TOP, wt));
+                        }
+                    }
+                }
 
                 // 4. GPU Rollouts (NN policy rollouts if model provided, else random perturbed rollouts)
                 let roll_seed = rng_seed.wrapping_add((c_idx as u64).wrapping_mul(1000003));
                 let mut best_roll_dmg = beam_dmg;
-                if num_rollouts > 0 {
+                if *cfg_rollouts > 0 {
                     let roll_res = if let Some(ref w) = gpu_nn {
                         engine.nn_policy_rollout_with_samples(
                             &gd_arc,
@@ -1144,7 +1307,7 @@ fn main() {
                             &work_cfg,
                             w,
                             &beam_ops,
-                            num_rollouts,
+                            *cfg_rollouts,
                             roll_seed,
                             16,
                             20,
@@ -1155,7 +1318,7 @@ fn main() {
                             cfsr,
                             &work_cfg,
                             &beam_ops,
-                            num_rollouts,
+                            *cfg_rollouts,
                             roll_seed,
                             16,
                             20,
@@ -1174,7 +1337,7 @@ fn main() {
                     }
                     // Also add pure zero-seed NN rollouts when using NN model to escape Beam basins!
                     if let Some(ref w) = gpu_nn {
-                        let pure_n = (num_rollouts / 2).max(512);
+                        let pure_n = (*cfg_rollouts / 2).max(512);
                         if let Ok((pdmg, _, _, _, sampled)) = engine.nn_policy_rollout_with_samples(
                             &gd_arc,
                             cfsr,
@@ -1269,6 +1432,7 @@ fn main() {
         }
         "nn-search" => {
             let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let mut qpq_explicit = false;
             let mut nn_model_path = root.join("models").join("base_film_resmlp.hsrnn");
             let mut beam_width: usize = 2048;
@@ -1307,12 +1471,14 @@ fn main() {
                         rng_seed = args[i + 1].parse().unwrap_or(20261208);
                         i += 2;
                     }
-                    "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
-                        i += 2;
-                    }
                     "--max-av" if i + 1 < args.len() => {
                         cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
+                        i += 2;
+                    }
+                    "--enemy-preset" | "--enemies" | "--enemy-level" | "--toughness"
+                    | "--enemy-speed"
+                        if i + 1 < args.len() =>
+                    {
                         i += 2;
                     }
                     "--qpq" if i + 1 < args.len() => {
@@ -1545,13 +1711,15 @@ fn main() {
             }
         }
         "nn-bench" => {
-            let mut cfg = SimConfig::default();
+            let mut base_cfg = SimConfig::default();
+            let preset_explicit = apply_enemy_cli_flags(&args, &mut base_cfg);
             let mut nn_model_path = root.join("models").join("base_film_resmlp.hsrnn");
             let mut beams: Vec<usize> = vec![256, 512, 1024, 2048];
             let mut num_rollouts: usize = 16384;
             let mut nn_blend: f64 = 1.0;
             let mut nn_prior: f64 = 0.002;
             let mut save_rotation = false;
+            let mut dual_presets = false;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -1581,33 +1749,37 @@ fn main() {
                         nn_prior = args[i + 1].parse().unwrap_or(0.002);
                         i += 2;
                     }
-                    "--enemies" if i + 1 < args.len() => {
-                        cfg.enemy_count = args[i + 1].parse().unwrap_or(1);
+                    "--max-av" if i + 1 < args.len() => {
+                        base_cfg.max_av = args[i + 1].parse().unwrap_or(300.0);
                         i += 2;
+                    }
+                    "--enemies" | "--enemy-preset" | "--enemy-level" | "--toughness"
+                    | "--enemy-speed" | "--freesr"
+                        if i + 1 < args.len() =>
+                    {
+                        i += 2;
+                    }
+                    "--all-weakness" | "--no-all-weakness" => {
+                        i += 1;
+                    }
+                    "--dual-presets" => {
+                        dual_presets = true;
+                        i += 1;
                     }
                     "--save-rotation" => {
                         save_rotation = true;
                         i += 1;
                     }
-                    "--freesr" if i + 1 < args.len() => {
-                        i += 2;
-                    }
                     _ => i += 1,
                 }
             }
 
-            // Load matching QPQ config from existing saved rotation if present
             let rot_path = rotation_path_for_freesr(&root.join("rotations"), &freesr_path);
             let existing_rec = if rot_path.exists() {
                 load_saved_rotation(&rot_path).ok()
             } else {
                 None
             };
-            if let Some(ref rec) = existing_rec {
-                if cfg.enemy_count == rec.config.enemy_count {
-                    cfg = rec.config.clone();
-                }
-            }
 
             let engine = global_gpu_engine().unwrap_or_else(|e| {
                 eprintln!("GPU init error: {}", e);
@@ -1620,172 +1792,198 @@ fn main() {
                 nn_value_blend: nn_blend,
                 policy_prior_weight: nn_prior,
             };
-
             let gd_arc = Arc::new(gd);
-            let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
-            auto_sim.run_auto();
-            let auto_dmg = auto_sim.total_damage;
 
-            println!("=================================================================================================");
-            println!(
-                "Heuristic GPU Beam vs FiLM-ResMLP NN-Guided Search | {} | {}",
-                engine.info.device_name,
-                nn_model_path.display()
-            );
-            println!(
-                "Config: {:?} | {} Target(s) | Auto: {:.1}{}",
-                freesr_path,
-                cfg.enemy_count,
-                auto_dmg,
-                existing_rec
-                    .as_ref()
-                    .map(|r| format!(" | Existing Saved Record: {:.1}", r.total_damage))
-                    .unwrap_or_default()
-            );
-            println!("=================================================================================================");
-            println!(
-                "{:<22} | {:>14} | {:>9} | {:>10} | {:>10}",
-                "Method", "Verified Dmg", "vs Auto", "Elapsed", "Parity Err"
-            );
-            println!("-------------------------------------------------------------------------------------------------");
-
-            let mut best_heur_dmg = 0.0f64;
-            let mut best_heur_ops: Vec<CombatOp> = Vec::new();
-            let mut best_nn_dmg = 0.0f64;
-            let mut best_nn_ops: Vec<CombatOp> = Vec::new();
-            let mut best_nn_sim: Option<BattleSim> = None;
-
-            for &bw in &beams {
-                let (hd, hops, _, hst) = engine
-                    .beam_search_combat(&gd_arc, &fsr, &cfg, bw)
-                    .expect("heur beam");
-                println!(
-                    "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10.2e}",
-                    format!("Heur GPU Beam-{}", bw),
-                    hd,
-                    (hd / auto_dmg - 1.0) * 100.0,
-                    hst.elapsed_ms,
-                    hst.max_rel_parity_error
-                );
-                if hd > best_heur_dmg {
-                    best_heur_dmg = hd;
-                    best_heur_ops = hops;
+            let mut run_cfgs: Vec<SimConfig> = Vec::new();
+            if dual_presets {
+                for preset in [EnemyPreset::BlackTideArcher4032050, EnemyPreset::Dummy] {
+                    let mut c = base_cfg.clone();
+                    c.apply_enemy_preset(preset);
+                    if let Some(ref rec) = existing_rec {
+                        c.qpq_mode = rec.config.qpq_mode.clone();
+                    }
+                    run_cfgs.push(c);
                 }
-
-                let (nd, nops, nsim, nst) = engine
-                    .nn_beam_search_combat(&gd_arc, &fsr, &cfg, &gpu_w, bw, nn_cfg)
-                    .expect("nn beam");
-                println!(
-                    "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10.2e}  (NN-Heur: {:+.1})",
-                    format!("NN   GPU Beam-{}", bw),
-                    nd,
-                    (nd / auto_dmg - 1.0) * 100.0,
-                    nst.elapsed_ms,
-                    nst.max_rel_parity_error,
-                    nd - hd
-                );
-                if nd > best_nn_dmg {
-                    best_nn_dmg = nd;
-                    best_nn_ops = nops;
-                    best_nn_sim = Some(nsim);
-                }
-            }
-
-            if num_rollouts > 0 {
-                let (hrd, _, _, hrms) = engine
-                    .rollout_refine(&gd_arc, &fsr, &cfg, &best_heur_ops, num_rollouts, 20261202)
-                    .expect("heur rollout");
-                println!(
-                    "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}",
-                    format!("Heur + Rollout-{}", num_rollouts),
-                    hrd,
-                    (hrd / auto_dmg - 1.0) * 100.0,
-                    hrms,
-                    "CPU-exact"
-                );
-                let (nrd, nrops, nrsim, nrms) = engine
-                    .nn_policy_rollout(&gd_arc, &fsr, &cfg, &gpu_w, &best_nn_ops, num_rollouts, 20261208)
-                    .expect("nn rollout");
-                let mut final_nn = nrd;
-                let mut final_ops = nrops;
-                let mut final_sim = nrsim;
-                if let Ok((pd, pops, psim, pms)) = engine.nn_policy_rollout(
-                    &gd_arc,
-                    &fsr,
-                    &cfg,
-                    &gpu_w,
-                    &[],
-                    (num_rollouts / 2).max(2048),
-                    20261209,
-                ) {
-                    println!(
-                        "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}",
-                        format!("NN Pure Rollout-{}", (num_rollouts / 2).max(2048)),
-                        pd,
-                        (pd / auto_dmg - 1.0) * 100.0,
-                        pms,
-                        "CPU-exact"
-                    );
-                    if pd > final_nn {
-                        final_nn = pd;
-                        final_ops = pops;
-                        final_sim = psim;
+            } else {
+                let mut c = base_cfg;
+                if let Some(ref rec) = existing_rec {
+                    if !preset_explicit && same_battle_conditions(&c, &rec.config) {
+                        c = rec.config.clone();
+                    } else {
+                        c.qpq_mode = rec.config.qpq_mode.clone();
                     }
                 }
-                println!(
-                    "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}  (vs Heur+R: {:+.1})",
-                    format!("NN   + Rollout-{}", num_rollouts),
-                    final_nn,
-                    (final_nn / auto_dmg - 1.0) * 100.0,
-                    nrms,
-                    "CPU-exact",
-                    final_nn - hrd
-                );
-                if final_nn > best_nn_dmg {
-                    best_nn_dmg = final_nn;
-                    best_nn_ops = final_ops;
-                    best_nn_sim = Some(final_sim);
-                }
+                run_cfgs.push(c);
             }
-            let _ = best_nn_dmg;
-            println!("=================================================================================================");
 
-            if save_rotation {
-                if let Some(sim) = best_nn_sim {
-                    let rep = sim.build_report();
-                    let freesr_fname = freesr_path
-                        .file_name()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("freesr-data.json");
-                    let saved = build_saved_rotation(
-                        freesr_fname,
-                        "nn-search",
-                        auto_dmg,
-                        RotationSearchMeta {
-                            backend: "gpu-nn".to_string(),
-                            beam_width: *beams.iter().max().unwrap_or(&2048),
-                            rollouts: num_rollouts,
-                            op_count: best_nn_ops.len(),
-                        },
-                        &rep,
-                        best_nn_ops,
+            for cfg in run_cfgs {
+                let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
+                auto_sim.run_auto();
+                let auto_dmg = auto_sim.total_damage;
+
+                println!("=================================================================================================");
+                println!(
+                    "Heuristic GPU Beam vs FiLM-ResMLP NN-Guided Search | {} | {}",
+                    engine.info.device_name,
+                    nn_model_path.display()
+                );
+                println!(
+                    "Config: {:?} | Enemy: {:?} | {} Target(s) | Auto: {:.1}{}",
+                    freesr_path,
+                    cfg.enemy_preset,
+                    cfg.enemy_count,
+                    auto_dmg,
+                    existing_rec
+                        .as_ref()
+                        .filter(|r| same_battle_conditions(&cfg, &r.config))
+                        .map(|r| format!(" | Existing Saved Record: {:.1}", r.total_damage))
+                        .unwrap_or_default()
+                );
+                println!("=================================================================================================");
+                println!(
+                    "{:<22} | {:>14} | {:>9} | {:>10} | {:>10}",
+                    "Method", "Verified Dmg", "vs Auto", "Elapsed", "Parity Err"
+                );
+                println!("-------------------------------------------------------------------------------------------------");
+
+                let mut best_heur_dmg = 0.0f64;
+                let mut best_heur_ops: Vec<CombatOp> = Vec::new();
+                let mut best_nn_dmg = 0.0f64;
+                let mut best_nn_ops: Vec<CombatOp> = Vec::new();
+                let mut best_nn_sim: Option<BattleSim> = None;
+
+                for &bw in &beams {
+                    let (hd, hops, _, hst) = engine
+                        .beam_search_combat(&gd_arc, &fsr, &cfg, bw)
+                        .expect("heur beam");
+                    println!(
+                        "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10.2e}",
+                        format!("Heur GPU Beam-{}", bw),
+                        hd,
+                        (hd / auto_dmg - 1.0) * 100.0,
+                        hst.elapsed_ms,
+                        hst.max_rel_parity_error
                     );
-                    match save_rotation_to_path(&rot_path, &saved, SavePolicy::KeepBestForSameConditions) {
-                        Ok(SaveOutcome::Written { path, previous_damage }) => {
-                            println!(
-                                "NEW RECORD saved to {} ({:?} -> {:.1})",
-                                path.display(),
-                                previous_damage,
-                                saved.total_damage
-                            );
+                    if hd > best_heur_dmg {
+                        best_heur_dmg = hd;
+                        best_heur_ops = hops;
+                    }
+
+                    let (nd, nops, nsim, nst) = engine
+                        .nn_beam_search_combat(&gd_arc, &fsr, &cfg, &gpu_w, bw, nn_cfg)
+                        .expect("nn beam");
+                    println!(
+                        "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10.2e}  (NN-Heur: {:+.1})",
+                        format!("NN   GPU Beam-{}", bw),
+                        nd,
+                        (nd / auto_dmg - 1.0) * 100.0,
+                        nst.elapsed_ms,
+                        nst.max_rel_parity_error,
+                        nd - hd
+                    );
+                    if nd > best_nn_dmg {
+                        best_nn_dmg = nd;
+                        best_nn_ops = nops;
+                        best_nn_sim = Some(nsim);
+                    }
+                }
+
+                if num_rollouts > 0 {
+                    let (hrd, _, _, hrms) = engine
+                        .rollout_refine(&gd_arc, &fsr, &cfg, &best_heur_ops, num_rollouts, 20261202)
+                        .expect("heur rollout");
+                    println!(
+                        "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}",
+                        format!("Heur + Rollout-{}", num_rollouts),
+                        hrd,
+                        (hrd / auto_dmg - 1.0) * 100.0,
+                        hrms,
+                        "CPU-exact"
+                    );
+                    let (nrd, nrops, nrsim, nrms) = engine
+                        .nn_policy_rollout(&gd_arc, &fsr, &cfg, &gpu_w, &best_nn_ops, num_rollouts, 20261208)
+                        .expect("nn rollout");
+                    let mut final_nn = nrd;
+                    let mut final_ops = nrops;
+                    let mut final_sim = nrsim;
+                    if let Ok((pd, pops, psim, pms)) = engine.nn_policy_rollout(
+                        &gd_arc,
+                        &fsr,
+                        &cfg,
+                        &gpu_w,
+                        &[],
+                        (num_rollouts / 2).max(2048),
+                        20261209,
+                    ) {
+                        println!(
+                            "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}",
+                            format!("NN Pure Rollout-{}", (num_rollouts / 2).max(2048)),
+                            pd,
+                            (pd / auto_dmg - 1.0) * 100.0,
+                            pms,
+                            "CPU-exact"
+                        );
+                        if pd > final_nn {
+                            final_nn = pd;
+                            final_ops = pops;
+                            final_sim = psim;
                         }
-                        Ok(SaveOutcome::KeptExisting { existing_damage, candidate_damage, .. }) => {
-                            println!(
-                                "Kept existing rotation ({:.1} >= {:.1})",
-                                existing_damage, candidate_damage
-                            );
+                    }
+                    println!(
+                        "{:<22} | {:>14.1} | {:>+8.2}% | {:>8.1}ms | {:>10}  (vs Heur+R: {:+.1})",
+                        format!("NN   + Rollout-{}", num_rollouts),
+                        final_nn,
+                        (final_nn / auto_dmg - 1.0) * 100.0,
+                        nrms,
+                        "CPU-exact",
+                        final_nn - hrd
+                    );
+                    if final_nn > best_nn_dmg {
+                        best_nn_dmg = final_nn;
+                        best_nn_ops = final_ops;
+                        best_nn_sim = Some(final_sim);
+                    }
+                }
+                let _ = best_nn_dmg;
+                println!("=================================================================================================");
+
+                if save_rotation && !dual_presets {
+                    if let Some(sim) = best_nn_sim {
+                        let rep = sim.build_report();
+                        let freesr_fname = freesr_path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("freesr-data.json");
+                        let saved = build_saved_rotation(
+                            freesr_fname,
+                            "nn-search",
+                            auto_dmg,
+                            RotationSearchMeta {
+                                backend: "gpu-nn".to_string(),
+                                beam_width: *beams.iter().max().unwrap_or(&2048),
+                                rollouts: num_rollouts,
+                                op_count: best_nn_ops.len(),
+                            },
+                            &rep,
+                            best_nn_ops,
+                        );
+                        match save_rotation_to_path(&rot_path, &saved, SavePolicy::KeepBestForSameConditions) {
+                            Ok(SaveOutcome::Written { path, previous_damage }) => {
+                                println!(
+                                    "NEW RECORD saved to {} ({:?} -> {:.1})",
+                                    path.display(),
+                                    previous_damage,
+                                    saved.total_damage
+                                );
+                            }
+                            Ok(SaveOutcome::KeptExisting { existing_damage, candidate_damage, .. }) => {
+                                println!(
+                                    "Kept existing rotation ({:.1} >= {:.1})",
+                                    existing_damage, candidate_damage
+                                );
+                            }
+                            Err(e) => eprintln!("Save rotation error: {}", e),
                         }
-                        Err(e) => eprintln!("Save rotation error: {}", e),
                     }
                 }
             }
@@ -1804,13 +2002,18 @@ fn main() {
             let engine = global_gpu_engine().expect("gpu init");
             let model = NnModel::load(&nn_model_path).expect("load hsrnn");
             let gd_arc = Arc::new(gd);
-            let cfg = SimConfig::default();
+            let mut cfg = SimConfig::default();
+            apply_enemy_cli_flags(&args, &mut cfg);
             let auto_scale = canonical_auto_scale(&gd_arc, &fsr, &cfg).unwrap();
             let mut sim = BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg).unwrap();
             let params = pack_team_params(&sim);
             let mut states = Vec::new();
-            for _ in 0..8 {
-                states.push(hsr_battle_simulator::gpu::pack_sim_state(&sim));
+            let mut step_n = 0usize;
+            while !sim.finished && states.len() < 32 && step_n < 160 {
+                if step_n % 4 == 0 {
+                    states.push(hsr_battle_simulator::gpu::pack_sim_state(&sim));
+                }
+                step_n += 1;
                 if let Some((cid, tgt)) = sim.ai_pick_ult() {
                     let _ = sim.execute_ultimate(&cid, tgt.as_deref());
                 } else if let Some((cid, _)) = sim.pending_actor.clone() {
@@ -1846,8 +2049,125 @@ fn main() {
             });
             println!("{}", payload);
         }
+        "sync-rotations" => {
+            let mut beam_width: usize = 1024;
+            let mut num_rollouts: usize = 8192;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--beam" if i + 1 < args.len() => {
+                        beam_width = args[i + 1].parse().unwrap_or(1024);
+                        i += 2;
+                    }
+                    "--rollouts" if i + 1 < args.len() => {
+                        num_rollouts = args[i + 1].parse().unwrap_or(8192);
+                        i += 2;
+                    }
+                    _ => i += 1,
+                }
+            }
+
+            let rot_dir = root.join("rotations");
+            let fsr_dir = root.join("freesr-data");
+            let gd_arc = Arc::new(gd);
+            let mut engine_opt: Option<hsr_battle_simulator::gpu::GpuEngine> = None;
+
+            let mut files: Vec<PathBuf> = fs::read_dir(&rot_dir)
+                .expect("read rotations dir")
+                .filter_map(|e| e.ok().map(|x| x.path()))
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+                .collect();
+            files.sort();
+
+            let mut unchanged = 0usize;
+            let mut updated = 0usize;
+            for rot_path in files {
+                let fname = rot_path.file_name().unwrap().to_str().unwrap().to_string();
+                let fsr_path = freesr_path_for_rotation(&fsr_dir, &rot_path);
+                let rot = load_saved_rotation(&rot_path).unwrap_or_else(|e| panic!("{}: {}", fname, e));
+                let fsr = load_freesr(&fsr_path).unwrap_or_else(|e| panic!("{}: {}", fname, e));
+
+                let replay_res = replay_ops(&gd_arc, &fsr, &rot.config, &rot.ops);
+                if let Ok(ref sim_ok) = replay_res {
+                    if (sim_ok.total_damage - rot.total_damage).abs() < 1e-2 {
+                        unchanged += 1;
+                        println!("[OK]     {:<58} | {:>12.1} (unchanged)", fname, rot.total_damage);
+                        continue;
+                    }
+                }
+
+                let reason = match &replay_res {
+                    Ok(s) => format!("replayed {:.1} vs saved {:.1}", s.total_damage, rot.total_damage),
+                    Err(e) => format!("old ops invalid: {}", e),
+                };
+
+                if engine_opt.is_none() {
+                    engine_opt = Some(hsr_battle_simulator::gpu::GpuEngine::init().expect("GPU init"));
+                }
+                let engine = engine_opt.as_ref().unwrap();
+
+                let mut cfg = rot.config.clone();
+                let mut auto_sim = BattleSim::new_shared(Arc::clone(&gd_arc), &fsr, cfg.clone()).unwrap();
+                auto_sim.run_auto();
+                let seed_policies = collect_seed_policies(&gd_arc, &fsr, &cfg);
+                if let Some((top_dmg, top_pol)) = seed_policies.first() {
+                    if *top_dmg > auto_sim.total_damage + 1e-3 {
+                        cfg.ai_policy = top_pol.clone();
+                    }
+                }
+
+                let (mut best_dmg, mut best_ops, mut best_sim, _) = engine
+                    .beam_search_combat(&gd_arc, &fsr, &cfg, beam_width)
+                    .unwrap_or_else(|e| panic!("GPU beam failed on {}: {}", fname, e));
+                if num_rollouts > 0 {
+                    if let Ok((rdmg, rops, rsim, _)) =
+                        engine.rollout_refine(&gd_arc, &fsr, &cfg, &best_ops, num_rollouts, 42)
+                    {
+                        if rdmg > best_dmg + 1e-3 {
+                            best_dmg = rdmg;
+                            best_ops = rops;
+                            best_sim = rsim;
+                        }
+                    }
+                }
+                if let Ok(replayed_old) = replay_res {
+                    if replayed_old.total_damage > best_dmg + 1e-3 {
+                        best_dmg = replayed_old.total_damage;
+                        best_ops = rot.ops.clone();
+                        best_sim = replayed_old;
+                    }
+                }
+
+                // Independent CPU replay verification before writing
+                let verified = replay_ops(&gd_arc, &fsr, &best_sim.config, &best_ops)
+                    .unwrap_or_else(|e| panic!("Verified replay failed on {}: {}", fname, e));
+                assert!((verified.total_damage - best_dmg).abs() < 1e-2);
+                let rep = verified.build_report();
+                let saved = build_saved_rotation(
+                    &fname,
+                    "gpu-beam",
+                    auto_sim.total_damage,
+                    RotationSearchMeta {
+                        backend: "gpu".to_string(),
+                        beam_width,
+                        rollouts: num_rollouts,
+                        op_count: best_ops.len(),
+                    },
+                    &rep,
+                    best_ops,
+                );
+                save_rotation_to_path(&rot_path, &saved, SavePolicy::AlwaysOverwrite)
+                    .unwrap_or_else(|e| panic!("Failed to save {}: {}", fname, e));
+                updated += 1;
+                println!(
+                    "[SYNCED] {:<58} | {:>12.1} -> {:>12.1} ({})",
+                    fname, rot.total_damage, saved.total_damage, reason
+                );
+            }
+            println!("\nRotation sync complete: {} unchanged, {} updated.", unchanged, updated);
+        }
         _ => {
-            eprintln!("Usage: hsr-battle-simulator [sim | gpu-beam [--beam 2048] [--rollouts 16384] [--nn-model path.hsrnn] [--save-rotation] | gpu-bench | nn-export [--out nn/data/round0.bin] [--nn-model path.hsrnn] [--synthetic 48] | nn-search [--nn-model models/base_film_resmlp.hsrnn] [--beam 2048] [--rollouts 16384] [--save-rotation] | nn-bench [--nn-model models/base_film_resmlp.hsrnn] | optimize [--gpu] [--nn-model path.hsrnn] [--beam 512] [--out-freesr path.json] | replay (--rotation path.json | --summary path.json) | serve [--port 8765]]");
+            eprintln!("Usage: hsr-battle-simulator [sim | gpu-beam [--beam 2048] [--rollouts 16384] [--nn-model path.hsrnn] [--save-rotation] | sync-rotations [--beam 1024] [--rollouts 8192] | gpu-bench | nn-export [--out nn/data/round0.bin] [--nn-model path.hsrnn] [--synthetic 48] | nn-search [--nn-model models/base_film_resmlp.hsrnn] [--beam 2048] [--rollouts 16384] [--save-rotation] | nn-bench [--nn-model models/base_film_resmlp.hsrnn] | optimize [--gpu] [--nn-model path.hsrnn] [--beam 512] [--out-freesr path.json] | replay (--rotation path.json | --summary path.json) | serve [--port 8765]]");
         }
     }
 }

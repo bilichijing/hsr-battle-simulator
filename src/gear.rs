@@ -1,7 +1,7 @@
 use crate::buff::{Buff, BuffTickKind};
 use crate::sim::{BattleSim, ID_ELLEN, ID_HUOHUO, ID_ROBINS, ID_ROBINS_SERVANT};
 use crate::stats::StatBonus;
-use crate::types::{ActionLog, QpqMode, SkillType};
+use crate::types::{ActionLog, Element, QpqMode, SkillType};
 
 impl BattleSim {
     fn relic_effect_params(&self, set_id: &str, pieces: &str) -> Vec<f64> {
@@ -40,26 +40,8 @@ impl BattleSim {
                 });
             }
 
-            // LC 24000 (记一位星神的陨落): per user specification, treat the post-weakness-break
-            // +12%..24% DMG buff as permanent 100% uptime from battle start.
-            if b.lightcone_id == "24000" {
-                let dmg_up = b.lightcone_params.get(2).copied().unwrap_or(0.24);
-                let mut sb = StatBonus::default();
-                sb.dmg_bonus = dmg_up;
-                self.buffs.upsert(Buff {
-                    key: "lc_24000_break_dmg".to_string(),
-                    name: "扑火·增伤(24000)".to_string(),
-                    source_id: cid.clone(),
-                    target_id: cid.clone(),
-                    tick_kind: BuffTickKind::Permanent,
-                    remaining_turns: 99,
-                    stacks: 1,
-                    max_stacks: 1,
-                    bonus_per_stack: sb,
-                    is_positive: true,
-                    skip_next_end_tick: false,
-                });
-            }
+            // LC 24000 (记一位星神的陨落): +12%..24% DMG is triggered on weakness break (gear_on_weakness_break),
+            // NOT active from battle start.
 
             // LC 23063 (你将起身歌唱): Battle start grants 【新声】 (2 turns on wearer turn start -> All allies +20%..40% SPD)
             if b.lightcone_id == "23063" {
@@ -115,11 +97,13 @@ impl BattleSim {
                 self.gain_sp(1);
             }
 
-            // Relic 108 (繁星璀璨的天才 4pc): +10% DEF Ignore (+10% extra if Quantum weak)
+            // Relic 108 (繁星璀璨的天才 4pc): +10% DEF Ignore (+10% extra if target has Quantum weakness)
             if b.relic_sets.get("108").copied().unwrap_or(0) >= 4 {
                 let p4 = self.relic_effect_params("108", "4");
                 let mut ig = p4.first().copied().unwrap_or(0.10);
-                if self.config.all_weakness {
+                let has_quantum_weak = self.config.all_weakness
+                    || self.enemies.iter().any(|e| e.is_weak_to(Element::Quantum));
+                if has_quantum_weak {
                     ig += p4.get(1).copied().unwrap_or(0.10);
                 }
                 let mut sb = StatBonus::default();
@@ -687,25 +671,30 @@ impl BattleSim {
             self.buffs.remove_all_by_key("lc_20005_team_atk");
         }
 
-        // 9. LC 21055 (直到明天的明天): While ally HP% >= 50% (100% uptime vs non-interactive dummy) -> Team +20% DMG
+        // 9. LC 21055 (直到明天的明天): While ally HP% >= 50% -> that ally gains +12%..20% DMG
         if let Some(src) = cids.iter().find(|c| self.build(c).lightcone_id == "21055").cloned() {
+            let thresh = self.build(&src).lightcone_params.get(1).copied().unwrap_or(0.50);
             let dmg = self.build(&src).lightcone_params.get(2).copied().unwrap_or(0.20);
             for tid in all_ally_targets {
-                let mut sb = StatBonus::default();
-                sb.dmg_bonus = dmg;
-                self.buffs.upsert(Buff {
-                    key: "lc_21055_team_dmg".to_string(),
-                    name: "直到明天的明天·全队增伤".to_string(),
-                    source_id: src.clone(),
-                    target_id: tid.clone(),
-                    tick_kind: BuffTickKind::Permanent,
-                    remaining_turns: 0,
-                    stacks: 1,
-                    max_stacks: 1,
-                    bonus_per_stack: sb,
-                    is_positive: true,
-                    skip_next_end_tick: false,
-                });
+                if self.ally_hp_ratio(tid) >= thresh - 1e-9 {
+                    let mut sb = StatBonus::default();
+                    sb.dmg_bonus = dmg;
+                    self.buffs.upsert(Buff {
+                        key: "lc_21055_team_dmg".to_string(),
+                        name: "直到明天的明天·全队增伤".to_string(),
+                        source_id: src.clone(),
+                        target_id: tid.clone(),
+                        tick_kind: BuffTickKind::Permanent,
+                        remaining_turns: 0,
+                        stacks: 1,
+                        max_stacks: 1,
+                        bonus_per_stack: sb,
+                        is_positive: true,
+                        skip_next_end_tick: false,
+                    });
+                } else {
+                    self.buffs.remove_key("lc_21055_team_dmg", tid);
+                }
             }
         } else {
             self.buffs.remove_all_by_key("lc_21055_team_dmg");
@@ -930,6 +919,39 @@ impl BattleSim {
                     max_st
                 ));
             }
+        }
+    }
+
+    /// Triggered AFTER an ally breaks an enemy's weakness (`OnWeaknessBreak`, e.g., `Ability24000` `05 d4 01`).
+    /// Includes BattleEvent summons (e.g. 鲨牙布) whose break is attributed to the summoner (`attributed_char_id`).
+    pub fn gear_on_weakness_break(&mut self, breaker_id: &str, log: &mut ActionLog) {
+        let Some(b) = self.build_opt(breaker_id).cloned() else {
+            return;
+        };
+        if b.lightcone_id == "24000" {
+            let dmg_up = b.lightcone_params.get(2).copied().unwrap_or(0.24);
+            let dur = b.lightcone_params.get(3).copied().unwrap_or(2.0).round() as u32;
+            let skip_end = self.pending_turn_end_owner.as_deref() == Some(breaker_id);
+            let mut sb = StatBonus::default();
+            sb.dmg_bonus = dmg_up;
+            self.buffs.upsert(Buff {
+                key: "lc_24000_break_dmg".to_string(),
+                name: "扑火·击破增伤(24000)".to_string(),
+                source_id: breaker_id.to_string(),
+                target_id: breaker_id.to_string(),
+                tick_kind: BuffTickKind::TargetTurnEnd,
+                remaining_turns: dur.max(1),
+                stacks: 1,
+                max_stacks: 1,
+                bonus_per_stack: sb,
+                is_positive: true,
+                skip_next_end_tick: skip_end,
+            });
+            log.notes.push(format!(
+                "记一位星神的陨落：击破弱点增伤+{:.0}%（{}回合）",
+                dmg_up * 100.0,
+                dur.max(1)
+            ));
         }
     }
 

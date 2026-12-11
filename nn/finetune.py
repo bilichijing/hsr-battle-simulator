@@ -1,4 +1,4 @@
-"""Single-config test-time fine-tuning on RTX 4060 to push record damage on a specific freesr-data preset."""
+"""Single-config test-time fine-tuning on RTX 4060 (`HSRNN002`) supporting 4032050, dummy, and custom enemy settings."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def run_cmd(cmd: list[str], cwd: Path) -> None:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Fine-tune FiLM-ResMLP on a single freesr-data preset")
+    ap = argparse.ArgumentParser(description="Fine-tune FiLM-ResMLP HSRNN002 on a single freesr-data preset")
     ap.add_argument("--freesr", required=True, help="Target freesr-data JSON path")
     ap.add_argument("--base-ckpt", default="nn/checkpoints/base_film_resmlp.pt")
     ap.add_argument("--base-hsrnn", default="models/base_film_resmlp.hsrnn")
@@ -30,7 +30,13 @@ def main():
     ap.add_argument("--final-rollouts", type=int, default=32768)
     ap.add_argument("--epochs", type=int, default=24)
     ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--enemy-preset", default=None, help="Enemy preset: 4032050 or dummy")
     ap.add_argument("--enemies", type=int, default=None)
+    ap.add_argument("--toughness", type=float, default=None)
+    ap.add_argument("--enemy-speed", type=float, default=None)
+    ap.add_argument("--max-av", type=float, default=None)
+    ap.add_argument("--all-weakness", action="store_true")
+    ap.add_argument("--no-all-weakness", action="store_true")
     ap.add_argument("--save-rotation", action="store_true")
     ap.add_argument("--exe", default="target/release/hsr-battle-simulator.exe")
     args = ap.parse_args()
@@ -40,12 +46,29 @@ def main():
     target = Path(args.freesr)
     if not target.is_absolute():
         target = root / target
-    stem = target.stem
+    preset_tag = args.enemy_preset or "default"
+    stem = f"{target.stem}_{preset_tag}"
 
     data_dir = root / "nn" / "data" / f"ft_{stem}"
     data_dir.mkdir(parents=True, exist_ok=True)
     ft_ckpt = root / "nn" / "checkpoints" / f"ft_{stem}.pt"
     ft_hsrnn = root / args.out_hsrnn
+
+    env_flags: list[str] = []
+    if args.enemy_preset is not None:
+        env_flags.extend(["--enemy-preset", str(args.enemy_preset)])
+    if args.enemies is not None:
+        env_flags.extend(["--enemies", str(args.enemies)])
+    if args.toughness is not None:
+        env_flags.extend(["--toughness", str(args.toughness)])
+    if args.enemy_speed is not None:
+        env_flags.extend(["--enemy-speed", str(args.enemy_speed)])
+    if args.max_av is not None:
+        env_flags.extend(["--max-av", str(args.max_av)])
+    if args.all_weakness:
+        env_flags.append("--all-weakness")
+    if args.no_all_weakness:
+        env_flags.append("--no-all-weakness")
 
     t0 = time.time()
     cur_hsrnn = root / args.base_hsrnn
@@ -69,9 +92,7 @@ def main():
             str(args.export_rollouts),
             "--seed",
             str(991000 + r * 3571),
-        ]
-        if args.enemies is not None:
-            cmd.extend(["--enemies", str(args.enemies)])
+        ] + env_flags
         run_cmd(cmd, root)
         shards.append(str(shard_p))
 
@@ -104,9 +125,7 @@ def main():
         "--rollouts",
         str(args.final_rollouts),
         "--no-timeline",
-    ]
-    if args.enemies is not None:
-        search_cmd.extend(["--enemies", str(args.enemies)])
+    ] + env_flags
     if args.save_rotation:
         search_cmd.append("--save-rotation")
     run_cmd(search_cmd, root)

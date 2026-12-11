@@ -35,13 +35,13 @@ hsr-battle-simulator/
 │   └── 15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json # 15(17)金：6魂三专 + 耀嘉音 2 魂（0 随机）
 ├── rotations/                                                    # 与 freesr-data/ 严格同名的 18 组最优操作流程 JSON（手操步骤 + 时间轴 + CombatOp）
 ├── models/
-│   └── base_film_resmlp.hsrnn            # 训练好的 FiLM-ResMLP 紧凑推理权重（626K 参数 / 2.39 MiB，OpenCL 原生直接加载）
-├── nn/                                   # PyTorch CUDA (RTX 4060) 神经网络定义、自举训练与微调管线
-│   ├── model.py                          # FiLM-ResMLP（64 维配装 FiLM 编码 + 112 维状态编码 + 3 残差块 + Value/Policy 双头）与 .hsrnn 导出
-│   ├── dataset.py                        # 零拷贝二进制轨迹分片（HSRDS001）加载与多轮回放池管理
-│   ├── train.py                          # RTX 4060 BF16 混合精度训练（Expectile Value + 优势加权/标签平滑 Policy）
-│   ├── self_play.py                      # 多轮 Expert Iteration 自举编排（nn-export -> train -> 导出权重循环）
-│   ├── finetune.py                       # 单配装测试时微调冲榜脚本（~35 秒/配置，微调后自动跑宽束 NN 搜索）
+│   └── base_film_resmlp.hsrnn            # 训练好的 FiLM-ResMLP-v2 双木桩通用权重（HSRNN002，902K 参数 / 3.44 MiB，OpenCL 原生加载）
+├── nn/                                   # PyTorch CUDA (RTX 4060) 神经网络定义、双木桩自举训练与微调管线
+│   ├── model.py                          # FiLM-ResMLP-v2（96 维配装/敌人语义 FiLM 编码 + 176 维状态编码 + 4 残差块 + Value/Policy 双头）与 .hsrnn 导出
+│   ├── dataset.py                        # 零拷贝二进制轨迹分片（HSRDS002）加载、跨轮全局最优对齐与双木桩分层回放池
+│   ├── train.py                          # RTX 4060 BF16 混合精度训练（平衡 Expectile Value + 优势加权/标签平滑 Policy + EMA）
+│   ├── self_play.py                      # 6 轮双木桩 Expert Iteration 自举编排（含 30% 轻量环境域随机化）
+│   ├── finetune.py                       # 单配装测试时微调冲榜脚本（支持 --enemy-preset / 韧性 / 速度 / max-av 透传）
 │   └── check_parity.py                   # PyTorch <-> Rust CPU <-> OpenCL RTX 4060 三方前向数值一致性检验
 ├── data/
 │   ├── game_data.json                    # Python 从 4.7.55 nanoka/包体提取的标准化战斗数据
@@ -135,26 +135,26 @@ cargo build --release
 
 针对手工启发式估值在长视野（30~150 AV 延迟收益）下容易剪掉高潜拐点、以及随机扰动探索盲目两大瓶颈，本分支实现了 **Policy + Value 双头 FiLM-ResMLP 神经网络 + Expert Iteration 自举训练 + OpenCL 原生融合推理**：
 
-- **网络结构与尺度无关设计**：
-  - `TeamEncoder`（`64 → 128 → 64 → 7×256`）在开局前**仅运行一次**，将队伍面板、星魂、光锥、遗器与目标数编码为 **FiLM（特征级缩放与偏移）** 参数；单状态推理仅计算 112 维马尔可夫动态状态经 3 层 256 宽残差块的前向传播（权重 ~1.97 MB，完整驻留 RTX 4060 24 MB L2 缓存）。
-  - **Value 头**采用非对称 Expectile 回归（$\tau = 0.85$）预测归一化剩余最优总伤 $(D_{\text{final}} - D(s)) / D_{\text{auto}}$，跨 6~15 金与 1~5 目标完全尺度无关。
-  - **Policy 头**采用合法动作掩码 + 优势加权 + 标签平滑交叉熵训练，并在 NN 搜索中放宽非绝对劣势的手工硬剪枝（`is_op_legal_nn`），驱动 220 步零主机同步的 Lockstep 多温度策略 Rollout。
-  - 推理无需 Python 环境：Rust 二进制直接加载 `models/base_film_resmlp.hsrnn` 至 OpenCL 显存运行，且所有输出轴仍经权威 CPU `BattleSim::replay_ops` 位级校验（误差 `0.000e0 ~ 2.4e-16`）。
+- **网络结构与尺度无关设计（`HSRNN002` 双木桩 + 复杂实战预留架构）**：
+  - `TeamEncoder`（`96 → 192 → 96 → 9×256`）在开局前**仅运行一次**，将队伍面板、星魂、关键光锥/遗器与**语义化敌人能力描述**（`4032050`/`dummy` 标志、受击回能、攻击范围、侵蚀/焕新、敌方攻击力、7 属性弱点掩码、非弱点抗性 + 10 维波次/阶段/护盾预留槽）编码为 **FiLM（特征级缩放与偏移）** 参数；单状态推理计算 **176 维**动态状态（补全敌方行动值/冻结/纠缠/DOT、5 单位血量/侵蚀/【焕新】、《星神陨落》击破增伤计时、挂起回合/额外回合队头 + 19 维未来 Boss 动态预留槽）经 **4 层 256 宽残差块**的前向传播（`state_weights` 仅 **2.56 MB**，完整驻留 RTX 4060 32 MB L2 缓存，SM 寄存器零溢出）。
+  - **Value 头**采用非对称 Expectile 回归（$\tau = 0.88$，与 Policy 损失按 1:1 平衡加权）预测归一化剩余最优总伤 $(D_{\text{final}} - D(s)) / D_{\text{auto}}$，跨 5~15 金、双木桩、1~5 目标与不同 `max_av` 完全尺度无关。
+  - **Policy 头**结合跨轮全局最优对齐（Global Best Gap）、合法动作掩码 + 优势加权 + 合法标签平滑交叉熵与 EMA 权重平滑训练，驱动零主机同步的 Lockstep 多温度策略 Rollout。
+  - 推理无需 Python 环境：Rust 二进制直接加载 `models/base_film_resmlp.hsrnn` 至 OpenCL 显存运行，且所有输出轴仍经权威 CPU `BattleSim::replay_ops` 位级校验（误差 `0.000e0 ~ 8.5e-16`）。
 
 #### 使用预训练通用权重搜轴与对比评测（零 Python 依赖）
 
 ```powershell
-# 1. 使用仓库内置的通用 FiLM-ResMLP 权重进行 NN 引导搜轴（Beam + 种子/零种子双阶段策略 Rollout）
+# 1. 使用仓库内置的通用 FiLM-ResMLP-v2 权重进行 NN 引导搜轴（默认 4032050 黑潮朽弓，可加 --enemy-preset dummy）
 .\target\release\hsr-battle-simulator.exe nn-search `
-  --freesr freesr-data/12-cost-optimized-e6-freesr-data.json `
+  --freesr freesr-data/5-cost-optimized-24000-e0astra-e1robins-freesr-data.json `
   --nn-model models/base_film_resmlp.hsrnn `
-  --beam 2048 --rollouts 16384 --save-rotation
+  --beam 4096 --rollouts 32768 --save-rotation
 
-# 2. 手工启发式 GPU Beam vs 神经网络多束宽头对头对比（支持 --enemies 3 测试多目标泛化）
+# 2. 手工启发式 GPU Beam vs 神经网络双木桩（4032050 + dummy）一键对比（亦支持 --enemies / --toughness / --enemy-speed）
 .\target\release\hsr-battle-simulator.exe nn-bench `
   --freesr freesr-data/15-cost-optimized-e6-e2astra-23067-23063-noqpq-freesr-data.json `
   --nn-model models/base_film_resmlp.hsrnn `
-  --beams 256,512,1024,2048 --rollouts 16384
+  --dual-presets --beams 512,2048,4096 --rollouts 32768
 
 # 3. 也支持通过可选 --nn-model 直接挂载到 gpu-beam 或 optimize（不传时完全保持原行为）
 .\target\release\hsr-battle-simulator.exe gpu-beam `
@@ -169,22 +169,28 @@ cargo build --release
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install numpy torch --index-url https://download.pytorch.org/whl/cu126
 
-# 2. 校验 PyTorch <-> Rust CPU <-> OpenCL RTX 4060 三方数值一致性（误差 < 2e-7）
+# 2. 校验 PyTorch <-> Rust CPU <-> OpenCL RTX 4060 在双木桩（4032050 + dummy）下的三方数值一致性（误差 < 3e-7）
 .\.venv\Scripts\python.exe nn\check_parity.py
 
-# 3. 启动 4 轮 Expert Iteration 自举训练（18 预设 + 48 合成扰动配装/轮，约 20~25 分钟，支持 --start-round 续训）
-.\.venv\Scripts\python.exe -u nn\self_play.py --rounds 4 --synthetic 48 --beam 512 --synth-beam 256 --rollouts 2048 --epochs 32
+# 3. 启动 6 轮双木桩深度自博弈训练（~40 组双木桩真实预设 + 120 组合成与 30% 域随机化/轮，支持 --start-round 续训）
+.\.venv\Scripts\python.exe -u nn\self_play.py `
+  --rounds 6 --synthetic 120 --beam 1024 --synth-beam 512 --rollouts 8192 --synth-rollouts 4096 --epochs 36
 
-# 4. 针对指定配装做 ~35 秒单配装微调并运行 Beam-4096 + Rollout-32768 冲榜
+# 4. 针对指定配装与指定木桩做 ~60 秒单配装微调并运行 Beam-4096 + Rollout-32768 冲榜
 .\.venv\Scripts\python.exe -u nn\finetune.py `
-  --freesr freesr-data/8-cost-optimized-freesr-data.json `
-  --rounds 2 --export-beam 1024 --export-rollouts 4096 --final-beam 4096 --final-rollouts 32768 --save-rotation
+  --freesr freesr-data/5-cost-optimized-24000-e0astra-e1robins-freesr-data.json `
+  --enemy-preset 4032050 `
+  --rounds 2 --export-beam 1024 --export-rollouts 8192 --final-beam 4096 --final-rollouts 32768 --save-rotation
 ```
 
-> **RTX 4060 Laptop GPU（8 GiB VRAM）神经网络实测表现**：
-> - **训练与精度**：4 轮自举累计 **264 组配置 / 1,462,683 条样本** 直接驻留显存，BF16 混合精度单轮 24~32 epoch 仅需 **23 ~ 64 秒**；跨配装留出验证集达到 `v_loss = 0.0027`、`MAE = 0.1087`、精英决策 **Top-1 准确率 93.0%**；三方前向误差 `< 2e-7`。
-> - **推理吞吐**：8,192 局全 300 AV Lockstep NN 策略 Rollout（约 180 万次前向 + `fp64` 战斗推进）仅耗时 **1.0 ~ 1.4 秒**。
-> - **搜轴收益**：在 18 套预设中直接刷新 **11 套**原 `gpu-beam 4096` 历史纪录（如 `12-cost-e6` `259.96M → 282.54M` **+8.69%**、`15-cost` `405.56M → 424.59M` **+4.69%**、`14-cost-noqpq` `354.68M → 369.17M` **+4.09%**、`8-cost-optimized` `124.58M → 126.03M` **+1.17%**）；在训练预设未收录的 **3 目标泛化测试**（`8-cost-optimized --enemies 3`）中以 `158.96M` 领先手工启发式 `150.03M`（**+893 万 / +5.95%**）。
+> **RTX 4060 Laptop GPU（8 GiB VRAM）`HSRNN002` 双木桩实测表现**：
+> - **训练与双木桩均衡精度**：6 轮深度自博弈活跃回放池覆盖 **520 组独立配置 / 4,155,041 条样本**，严格零泄漏未见配置验证集达到 `val_loss = 0.1119`、`v_loss = 0.0020`、`MAE = 0.0996`、精英决策 **Top-1 准确率 87.8%**（`4032050` 为 **86.3%**、`dummy` 为 **89.8%**）；三方前向误差 `< 2.7e-7`。
+> - **推理吞吐**：16,384 局零种子纯 NN 策略 Rollout 仅需 **1.6 ~ 3.0 秒**，即可在多种配置上反超启发式 Beam-4096 + Rollout-32768。
+> - **双木桩零样本搜轴收益（vs 启发式 `Beam-4096 + Rollout-32768`）**：
+>   - `5-cost`：`4032050` `77.10M → 77.90M`（**+80.1 万 / +1.04%**，零样本反超旧单配装微调纪录）；`dummy` `61.28M → 61.33M`（**+4.8 万**）
+>   - `6-cost`：`4032050` `94.54M → 96.71M`（**+217.0 万 / +2.30%**）；`dummy` `89.59M → 90.77M`（**+117.9 万 / +1.32%**）
+>   - `8-cost-optimized`：`4032050` `139.46M → 145.09M`（**+563.1 万 / +4.04%**）；`dummy` `125.11M → 126.71M`（**+160.0 万 / +1.28%**）
+>   - `15-cost`：`4032050` `411.99M → 437.88M`（**+2,588.9 万 / +6.28%**）；`dummy` `370.29M → 424.46M`（**+5,416.6 万 / +14.63%**）
 
 ### 4. 启动 Web 交互式排轴界面
 
